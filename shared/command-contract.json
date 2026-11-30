@@ -2000,6 +2000,82 @@
               ]
             },
             {
+              "name": "transitions",
+              "description": "List the workflow transitions available from the current issue status",
+              "kind": "action",
+              "positionals": [
+                {"use": "jira_ticket_key"}
+              ],
+              "options": [
+                {"use": "json"}
+              ]
+            },
+            {
+              "name": "transition",
+              "description": "Move an issue through one available transition; dry-run unless --apply is supplied",
+              "kind": "action",
+              "positionals": [
+                {"use": "jira_ticket_key"}
+              ],
+              "options": [
+                {"use": "json"},
+                {
+                  "name": "--to",
+                  "description": "Target status name of the transition",
+                  "takes_value": true,
+                  "value": {
+                    "help_values": "STATUS"
+                  }
+                },
+                {
+                  "name": "--id",
+                  "description": "Transition ID",
+                  "takes_value": true,
+                  "value": {
+                    "pattern": "^[1-9][0-9]*$",
+                    "help_values": "TRANSITION-ID"
+                  }
+                },
+                {
+                  "name": "--resolution",
+                  "description": "Resolution name when the transition takes one",
+                  "takes_value": true,
+                  "value": {
+                    "help_values": "TEXT"
+                  }
+                },
+                {
+                  "name": "--apply",
+                  "description": "Perform the transition",
+                  "takes_value": false
+                }
+              ]
+            },
+            {
+              "name": "close",
+              "description": "Walk an issue through transitions to a done status; dry-run unless --apply is supplied",
+              "kind": "action",
+              "positionals": [
+                {"use": "jira_ticket_key"}
+              ],
+              "options": [
+                {"use": "json"},
+                {
+                  "name": "--resolution",
+                  "description": "Resolution name for the closing transition",
+                  "takes_value": true,
+                  "value": {
+                    "help_values": "TEXT"
+                  }
+                },
+                {
+                  "name": "--apply",
+                  "description": "Perform the transitions",
+                  "takes_value": false
+                }
+              ]
+            },
+            {
               "name": "assets-schemas",
               "description": "List Jira Assets object schemas",
               "kind": "action",

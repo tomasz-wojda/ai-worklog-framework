@@ -4,6 +4,7 @@ import ai.worklog.framework.adapters.JiraAssetsAdapter
 import ai.worklog.framework.adapters.JiraBoardAdapter
 import ai.worklog.framework.adapters.JiraIssueWriteAdapter
 import ai.worklog.framework.adapters.JiraOperatorAdapter
+import ai.worklog.framework.adapters.JiraTransitionAdapter
 import ai.worklog.framework.adapters.JsonWriteHttp
 import ai.worklog.framework.adapters.ReadOnlyHttp
 import ai.worklog.framework.adapters.TempoOperatorAdapter
@@ -64,7 +65,8 @@ class JiraCommands {
             JiraAssetsAdapter assets = new JiraAssetsAdapter(jira, rules)
             JiraIssueWriteAdapter writer = new JiraIssueWriteAdapter(jira, new JsonWriteHttp(), rules)
             JiraBoardAdapter boards = new JiraBoardAdapter(jira, rules)
-            Map payload = dispatch(action, parsed, jira, tempo, assets, writer, boards, paths)
+            JiraTransitionAdapter workflow = new JiraTransitionAdapter(jira, new JsonWriteHttp(), rules)
+            Map payload = dispatch(action, parsed, jira, tempo, assets, writer, boards, workflow, paths)
             JiraOperatorReport report = JiraOperatorReport.fromPayload(payload)
             print json ? report.renderJson(redaction) : report.renderHuman(redaction)
             return JiraOperatorReport.exitCodeFor(report, exitCodes)
@@ -113,6 +115,7 @@ class JiraCommands {
         JiraAssetsAdapter assets,
         JiraIssueWriteAdapter writer,
         JiraBoardAdapter boards,
+        JiraTransitionAdapter workflow,
         FrameworkPaths paths
     ) {
         switch (action) {
@@ -153,6 +156,27 @@ class JiraCommands {
                     parsed.positional('ticket_key'),
                     parsed.positional('comment_id'),
                     commentBody(parsed, 'comment-edit'),
+                    parsed.flag('--apply')
+                )
+            case 'transitions':
+                return workflow.transitions(parsed.positional('ticket_key'))
+            case 'transition':
+                String target = parsed.value('--to')?.toString()
+                String transitionId = parsed.value('--id')?.toString()
+                if (!target == !transitionId) {
+                    throw new UsageError('transition requires exactly one of --to or --id', 'service jira', 'transition')
+                }
+                return workflow.transition(
+                    parsed.positional('ticket_key'),
+                    target,
+                    transitionId,
+                    parsed.value('--resolution')?.toString(),
+                    parsed.flag('--apply')
+                )
+            case 'close':
+                return workflow.close(
+                    parsed.positional('ticket_key'),
+                    parsed.value('--resolution')?.toString(),
                     parsed.flag('--apply')
                 )
             case 'assets-schemas':

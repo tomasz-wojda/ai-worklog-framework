@@ -42,6 +42,37 @@ Jira returns the same comment ID and body, and reports the old and new body
 sha256 and character counts.
 
 ```bash
+ai-worklog service jira transitions PROJ-1234
+ai-worklog service jira transition PROJ-1234 --to "W trakcie"
+ai-worklog service jira transition PROJ-1234 --id 31 --resolution Zrealizowane --apply
+ai-worklog service jira close PROJ-1234
+ai-worklog service jira close PROJ-1234 --apply
+```
+
+`transitions` lists the workflow transitions available from the issue's
+current status, with the target status and its category, whether a resolution
+is required and its allowed values, other required fields, and whether the
+transition counts as a close. Transition IDs differ between project workflows,
+so select by target status or by an ID read from `transitions` on the same
+issue.
+
+`transition` moves the issue through one available transition chosen by
+`--to STATUS` (target status name, case-insensitive) or `--id`. `close` walks
+the issue to a status in the `done` category that is not listed in
+`transition.close_excluded_statuses`: each step takes the single available
+closing transition, or else a transition to the next status in
+`transition.close_via.<PROJECT>`, never revisiting a status, for at most
+`transition.close_max_steps` steps. A rejection status is never a close target,
+and an issue already in one is refused. When a transition requires a
+resolution and `--resolution` is not given, `transition.default_resolution`
+(`Zrealizowane`) is used; it must be one of the allowed values. Transitions
+requiring other fields are refused. Both actions are dry-runs unless `--apply`
+is supplied; a `close` dry-run shows only the first step. After each POST the
+issue status is read back and must equal the transition's target. Paths for
+other projects go in `transition.close_via` in
+`integrations/jira/jira-operator.json`.
+
+```bash
 ai-worklog service jira assets-schemas
 ai-worklog service jira assets-types 3
 ai-worklog service jira assets-attributes 12

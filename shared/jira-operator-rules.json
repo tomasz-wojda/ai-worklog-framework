@@ -47,6 +47,14 @@
   "comment": {
     "mention_pattern": "\\[~([^\\]\\s]+)\\]"
   },
+  "transition": {
+    "default_resolution": "Zrealizowane",
+    "close_excluded_statuses": ["Odrzucone", "Odrzucony"],
+    "close_via": {
+      "DEVOPS": ["W trakcie"]
+    },
+    "close_max_steps": 4
+  },
   "summary_jql": "assignee = currentUser() ORDER BY status ASC, updated DESC",
   "summary_fields": [
     "summary",

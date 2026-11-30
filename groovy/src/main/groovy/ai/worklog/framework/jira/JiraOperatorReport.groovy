@@ -9,9 +9,10 @@ class JiraOperatorReport extends OperatorReport {
     private static final JsonGenerator HUMAN_JSON = new JsonGenerator.Options()
         .disableUnicodeEscaping()
         .build()
-    private static final List<String> WRITE_OPERATIONS = ['log-time', 'comment', 'comment-edit']
+    private static final List<String> WRITE_OPERATIONS = ['log-time', 'comment', 'comment-edit', 'transition', 'close']
 
     String ticketKey
+    Map issueStatus
     String date
     String reporter
     String objectKey
@@ -28,6 +29,7 @@ class JiraOperatorReport extends OperatorReport {
     static JiraOperatorReport fromPayload(Map payload) {
         new JiraOperatorReport(
             ticketKey: payload.ticket_key?.toString(),
+            issueStatus: mapOrNull(payload.issue_status),
             date: payload.date?.toString(),
             reporter: payload.reporter?.toString(),
             objectKey: payload.object_key?.toString(),
@@ -53,6 +55,9 @@ class JiraOperatorReport extends OperatorReport {
         }
         if (ticketKey) {
             result.ticket_key = ticketKey
+        }
+        if (issueStatus != null) {
+            result.issue_status = redaction.redact(issueStatus)
         }
         if (date) {
             result.date = date
@@ -96,6 +101,10 @@ class JiraOperatorReport extends OperatorReport {
         output.append("Jira ${operation}").append(System.lineSeparator())
         if (ticketKey) {
             output.append("  Ticket: ${ticketKey}").append(System.lineSeparator())
+        }
+        if (issueStatus != null) {
+            output.append("  Issue status: ${issueStatus.name} (${issueStatus.category})")
+                .append(System.lineSeparator())
         }
         if (date) {
             output.append("  Date: ${date}").append(System.lineSeparator())
