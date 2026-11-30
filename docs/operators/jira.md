@@ -44,7 +44,7 @@ sha256 and character counts.
 ```bash
 ai-worklog service jira transitions PROJ-1234
 ai-worklog service jira transition PROJ-1234 --to "W trakcie"
-ai-worklog service jira transition PROJ-1234 --id 31 --resolution Zrealizowane --apply
+ai-worklog service jira transition PROJ-1234 --transition-id 31 --resolution Zrealizowane --apply
 ai-worklog service jira close PROJ-1234
 ai-worklog service jira close PROJ-1234 --apply
 ```
@@ -57,7 +57,8 @@ so select by target status or by an ID read from `transitions` on the same
 issue.
 
 `transition` moves the issue through one available transition chosen by
-`--to STATUS` (target status name, case-insensitive) or `--id`. `close` walks
+`--to STATUS` (target status name, case-insensitive) or `--transition-id`.
+`close` walks
 the issue to a status in the `done` category that is not listed in
 `transition.close_excluded_statuses`: each step takes the single available
 closing transition, or else a transition to the next status in

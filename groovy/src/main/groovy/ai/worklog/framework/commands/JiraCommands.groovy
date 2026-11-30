@@ -162,9 +162,13 @@ class JiraCommands {
                 return workflow.transitions(parsed.positional('ticket_key'))
             case 'transition':
                 String target = parsed.value('--to')?.toString()
-                String transitionId = parsed.value('--id')?.toString()
+                String transitionId = parsed.value('--transition-id')?.toString()
                 if (!target == !transitionId) {
-                    throw new UsageError('transition requires exactly one of --to or --id', 'service jira', 'transition')
+                    throw new UsageError(
+                        'transition requires exactly one of --to or --transition-id',
+                        'service jira',
+                        'transition'
+                    )
                 }
                 return workflow.transition(
                     parsed.positional('ticket_key'),

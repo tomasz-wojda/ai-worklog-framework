@@ -222,7 +222,7 @@ class JiraTransitionAdapter {
             return [error: "No transition to ${toStatus} from ${current}; available: ${describe(options)}"]
         }
         if (matches.size() > 1) {
-            return [error: "Several transitions lead to ${toStatus}: ${describe(matches)}; use --id"]
+            return [error: "Several transitions lead to ${toStatus}: ${describe(matches)}; use --transition-id"]
         }
         [transition: matches[0]]
     }
@@ -230,7 +230,7 @@ class JiraTransitionAdapter {
     private static Map selectCloseStep(List<Map> options, List<String> via, Set<String> visited) {
         List<Map> closing = options.findAll { it.close_candidate && !(it.to_status_id in visited) }
         if (closing.size() > 1) {
-            return [error: "several closing transitions are available: ${describe(closing)}; use transition --id"]
+            return [error: "several closing transitions are available: ${describe(closing)}; use transition --transition-id"]
         }
         if (closing) {
             return [transition: closing[0]]

@@ -43,7 +43,7 @@ class JiraTransitionTest extends GroovyTestCase {
 
     void testTransitionsListsTargetsResolutionAndCloseCandidates() {
         Map state = jiraState('W trakcie')
-        Map report = workflowAdapter(state).transitions('DEVOPS-1')
+        Map report = workflowAdapter(state).transitions('PROJ-1')
         assertEquals(Status.READY, report.status)
         assertEquals([name: 'W trakcie', id: '3', category: 'indeterminate', resolution: '', project: 'DEVOPS'],
             report.issue_status)
@@ -64,17 +64,17 @@ class JiraTransitionTest extends GroovyTestCase {
     void testTransitionDryRunThenApplyPostsOnceAndVerifies() {
         Map state = jiraState('Nowe')
         JiraTransitionAdapter adapter = workflowAdapter(state)
-        Map dry = adapter.transition('DEVOPS-1', 'w trakcie', null, null, false)
+        Map dry = adapter.transition('PROJ-1', 'w trakcie', null, null, false)
         assertEquals(Status.READY, dry.status)
         assertTrue(dry.dry_run)
         assertFalse(dry.applied)
         assertEquals('11', dry.items[0].transition_id)
         assertEquals([], state.posts)
-        Map applied = adapter.transition('DEVOPS-1', 'W trakcie', null, null, true)
+        Map applied = adapter.transition('PROJ-1', 'W trakcie', null, null, true)
         assertEquals(Status.READY, applied.status)
         assertTrue(applied.applied)
         assertEquals(1, state.posts.size())
-        assertEquals('https://jira.example/rest/api/2/issue/DEVOPS-1/transitions', state.posts[0].url)
+        assertEquals('https://jira.example/rest/api/2/issue/PROJ-1/transitions', state.posts[0].url)
         assertEquals([transition: [id: '11']], state.posts[0].payload)
         assertEquals('W trakcie', applied.issue_status.name)
         assertEquals(204, applied.items[0].http_code)
@@ -84,16 +84,16 @@ class JiraTransitionTest extends GroovyTestCase {
 
     void testTransitionRejectsUnavailableAmbiguousAndUnknownTargets() {
         Map state = jiraState('Nowe')
-        Map unavailable = workflowAdapter(state).transition('DEVOPS-1', null, '31', null, true)
+        Map unavailable = workflowAdapter(state).transition('PROJ-1', null, '31', null, true)
         assertEquals('user', unavailable.error_kind)
         assertTrue(unavailable.message.startsWith('Transition 31 is not available from Nowe; available: 11 Do realizacji'))
-        Map unknown = workflowAdapter(state).transition('DEVOPS-1', 'Gotowe', null, null, true)
+        Map unknown = workflowAdapter(state).transition('PROJ-1', 'Gotowe', null, null, true)
         assertEquals('user', unknown.error_kind)
         assertTrue(unknown.message.startsWith('No transition to Gotowe from Nowe'))
         Map flow = workflow()
         flow['Nowe'] << move('12', 'Start', 'W trakcie')
         Map ambiguousState = jiraState('Nowe', 'DEVOPS', flow)
-        Map ambiguous = workflowAdapter(ambiguousState).transition('DEVOPS-1', 'W trakcie', null, null, true)
+        Map ambiguous = workflowAdapter(ambiguousState).transition('PROJ-1', 'W trakcie', null, null, true)
         assertEquals('user', ambiguous.error_kind)
         assertTrue(ambiguous.message.startsWith('Several transitions lead to W trakcie'))
         assertEquals([], state.posts)
@@ -102,23 +102,23 @@ class JiraTransitionTest extends GroovyTestCase {
 
     void testTransitionResolutionDefaultsExplicitDisallowedAndRequiredFields() {
         Map defaulted = jiraState('W trakcie')
-        Map report = workflowAdapter(defaulted).transition('DEVOPS-1', 'Zakończone', null, null, true)
+        Map report = workflowAdapter(defaulted).transition('PROJ-1', 'Zakończone', null, null, true)
         assertEquals(Status.READY, report.status)
         assertEquals([transition: [id: '31'], fields: [resolution: [name: 'Zrealizowane']]], defaulted.posts[0].payload)
         assertEquals('Zrealizowane', report.items[0].resolution)
         assertEquals('Zrealizowane', report.issue_status.resolution)
         Map explicit = jiraState('W trakcie')
-        workflowAdapter(explicit).transition('DEVOPS-1', 'Zakończone', null, 'Wycofane', true)
+        workflowAdapter(explicit).transition('PROJ-1', 'Zakończone', null, 'Wycofane', true)
         assertEquals('Wycofane', explicit.posts[0].payload.fields.resolution.name)
-        Map disallowed = workflowAdapter(jiraState('W trakcie')).transition('DEVOPS-1', 'Zakończone', null, 'Nieznane', true)
+        Map disallowed = workflowAdapter(jiraState('W trakcie')).transition('PROJ-1', 'Zakończone', null, 'Nieznane', true)
         assertEquals('user', disallowed.error_kind)
         assertTrue(disallowed.message.startsWith('Resolution Nieznane is not allowed for Zamknij'))
-        Map noField = workflowAdapter(jiraState('Nowe')).transition('DEVOPS-1', 'W trakcie', null, 'Zrealizowane', false)
+        Map noField = workflowAdapter(jiraState('Nowe')).transition('PROJ-1', 'W trakcie', null, 'Zrealizowane', false)
         assertEquals('Transition Do realizacji does not take a resolution', noField.message)
         Map flow = workflow()
         flow['Nowe'] = [move('11', 'Do realizacji', 'W trakcie', [customfield_1: [required: true, name: 'Team']])]
         Map required = jiraState('Nowe', 'DEVOPS', flow)
-        Map refused = workflowAdapter(required).transition('DEVOPS-1', 'W trakcie', null, null, true)
+        Map refused = workflowAdapter(required).transition('PROJ-1', 'W trakcie', null, null, true)
         assertEquals('user', refused.error_kind)
         assertEquals(
             'Transition Do realizacji requires fields the operator does not set: Team; use the Jira UI',
@@ -130,12 +130,12 @@ class JiraTransitionTest extends GroovyTestCase {
     void testCloseWalksDevopsPathAndNeverRejects() {
         Map state = jiraState('Nowe')
         JiraTransitionAdapter adapter = workflowAdapter(state)
-        Map dry = adapter.close('DEVOPS-1', null, false)
+        Map dry = adapter.close('PROJ-1', null, false)
         assertEquals(Status.READY, dry.status)
         assertEquals(['11'], dry.items*.transition_id)
         assertTrue(dry.message.startsWith('Dry-run only'))
         assertEquals([], state.posts)
-        Map report = adapter.close('DEVOPS-1', null, true)
+        Map report = adapter.close('PROJ-1', null, true)
         assertEquals(Status.READY, report.status)
         assertTrue(report.applied)
         assertEquals(
@@ -150,28 +150,28 @@ class JiraTransitionTest extends GroovyTestCase {
 
     void testCloseAlreadyClosedRejectedAmbiguousNoPathAndStepLimit() {
         Map done = jiraState('Zakończone')
-        Map already = workflowAdapter(done).close('DEVOPS-1', null, true)
+        Map already = workflowAdapter(done).close('PROJ-1', null, true)
         assertEquals(Status.READY, already.status)
         assertFalse(already.applied)
         assertEquals('Already closed: Zakończone', already.message)
         assertEquals([], done.posts)
-        Map rejected = workflowAdapter(jiraState('Odrzucone')).close('DEVOPS-1', null, true)
+        Map rejected = workflowAdapter(jiraState('Odrzucone')).close('PROJ-1', null, true)
         assertEquals('user', rejected.error_kind)
         assertEquals('Odrzucone is a rejection status; close does not reopen issues', rejected.message)
         Map flow = workflow()
         flow['W trakcie'] << move('32', 'Gotowe', 'Zakończone')
-        Map ambiguous = workflowAdapter(jiraState('W trakcie', 'DEVOPS', flow)).close('DEVOPS-1', null, true)
+        Map ambiguous = workflowAdapter(jiraState('W trakcie', 'DEVOPS', flow)).close('PROJ-1', null, true)
         assertEquals('user', ambiguous.error_kind)
         assertTrue(ambiguous.message.contains('several closing transitions are available'))
         Map other = jiraState('Nowe', 'CWP')
-        Map noPath = workflowAdapter(other).close('CWP-1', null, true)
+        Map noPath = workflowAdapter(other).close('OPS-1', null, true)
         assertEquals('user', noPath.error_kind)
         assertTrue(noPath.message.startsWith('No close path from Nowe: available: 11 Do realizacji -> W trakcie'))
         assertTrue(noPath.message.contains('transition.close_via'))
         assertEquals([], other.posts)
         rules.transition.close_max_steps = 1
         Map limited = jiraState('Nowe')
-        Map limit = workflowAdapter(limited).close('DEVOPS-1', null, true)
+        Map limit = workflowAdapter(limited).close('PROJ-1', null, true)
         assertEquals(Status.ERROR, limit.status)
         assertEquals('No done status reached within 1 step(s)', limit.message)
         assertTrue(limit.applied)
@@ -183,19 +183,19 @@ class JiraTransitionTest extends GroovyTestCase {
         Map mismatch = workflowAdapter(stuck, { method, url, headers, payload, timeout, errorMax, responseMax ->
             stuck.posts << [url: url, payload: payload]
             [code: 204, body: '', error: '']
-        }).close('DEVOPS-1', null, true)
+        }).close('PROJ-1', null, true)
         assertEquals(Status.ERROR, mismatch.status)
         assertEquals('Stopped at step 1: Verification failed: status is W trakcie, expected Zakończone', mismatch.message)
         assertTrue(mismatch.applied)
         Map unauthorized = workflowAdapter(jiraState('W trakcie'), { method, url, headers, payload, timeout, errorMax, responseMax ->
             [code: 401, body: '', error: 'HTTP 401']
-        }).close('DEVOPS-1', null, true)
+        }).close('PROJ-1', null, true)
         assertEquals(Status.BLOCKED, unauthorized.status)
         assertFalse(unauthorized.applied)
         assertEquals(401, unauthorized.items[0].http_code)
         Map rejected = workflowAdapter(jiraState('W trakcie'), { method, url, headers, payload, timeout, errorMax, responseMax ->
             [code: 400, body: JsonOutput.toJson([errorMessages: ['Brak uprawnień'], errors: [resolution: 'Field required']]), error: 'HTTP 400']
-        }).transition('DEVOPS-1', 'Zakończone', null, null, true)
+        }).transition('PROJ-1', 'Zakończone', null, null, true)
         assertEquals(Status.ERROR, rejected.status)
         assertEquals('Jira returned HTTP 400: Brak uprawnień; resolution: Field required', rejected.message)
         assertFalse(rejected.applied)
@@ -205,7 +205,7 @@ class JiraTransitionTest extends GroovyTestCase {
             }), rules),
             new JsonWriteHttp(),
             rules
-        ).transitions('DEVOPS-404')
+        ).transitions('PROJ-404')
         assertEquals('user', missing.error_kind)
         assertEquals('Jira item not found', missing.message)
     }
@@ -213,10 +213,10 @@ class JiraTransitionTest extends GroovyTestCase {
     void testTransitionCliValidatesTargetSelection() {
         ExitCodes exitCodes = new ExitCodes(repository)
         [
-            ['DEVOPS-1'],
-            ['DEVOPS-1', '--to', 'W trakcie', '--id', '11'],
-            ['DEVOPS-1', '--id', 'abc'],
-            ['devops-1', '--to', 'W trakcie']
+            ['PROJ-1'],
+            ['PROJ-1', '--to', 'W trakcie', '--transition-id', '11'],
+            ['PROJ-1', '--transition-id', 'abc'],
+            ['proj-1', '--to', 'W trakcie']
         ].each { List<String> args ->
             assertEquals(exitCodes.userError, JiraCommands.run('transition', args, repository, paths))
         }
