@@ -1796,10 +1796,19 @@
                 },
                 {
                   "name": "--item",
-                  "description": "Read the matrix of one job or folder full name",
+                  "description": "Job or folder full name: its matrix, or the project roles whose pattern matches it",
                   "takes_value": true,
                   "value": {
                     "help_values": "PATH"
+                  }
+                },
+                {
+                  "name": "--role",
+                  "description": "Show one role-strategy role with its members",
+                  "takes_value": true,
+                  "value": {
+                    "pattern": "^(global|project|agent):\\S.*$",
+                    "help_values": "TYPE:NAME"
                   }
                 }
               ]
@@ -1881,24 +1890,6 @@
                   "value": {
                     "pattern": "^(global|project|agent):\\S.*$",
                     "help_values": "TYPE:NAME"
-                  }
-                },
-                {
-                  "name": "--permission",
-                  "description": "Matrix permission identifier",
-                  "takes_value": true,
-                  "repeatable": true,
-                  "value": {
-                    "pattern": "^[A-Za-z0-9_.$]+$",
-                    "help_values": "PERMISSION"
-                  }
-                },
-                {
-                  "name": "--item",
-                  "description": "Revoke on the existing matrix of one job or folder full name",
-                  "takes_value": true,
-                  "value": {
-                    "help_values": "PATH"
                   }
                 },
                 {

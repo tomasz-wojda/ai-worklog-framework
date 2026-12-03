@@ -8,7 +8,8 @@ class JenkinsOperatorReport extends OperatorReport {
         'has_user', 'has_token', 'value_present', 'active', 'enabled', 'buildable', 'in_queue',
         'building', 'recent_failure', 'available', 'idle', 'offline', 'temporarily_offline',
         'stuck', 'blocked', 'truncated', 'authenticated', 'applied', 'dry_run', 'force',
-        'replaced', 'run_scripts', 'admin_actions', 'has_update', 'quiet_down', 'jenkins_user'
+        'replaced', 'run_scripts', 'admin_actions', 'has_update', 'quiet_down', 'jenkins_user',
+        'verified', 'already_granted'
     ]
 
     String controller
@@ -24,6 +25,7 @@ class JenkinsOperatorReport extends OperatorReport {
     Map filter
     Map enrichment
     Map summary
+    Map access
 
     static JenkinsOperatorReport fromPayload(Map payload) {
         new JenkinsOperatorReport(
@@ -39,7 +41,8 @@ class JenkinsOperatorReport extends OperatorReport {
             updateCenter: mapOrNull(payload.update_center),
             filter: mapOrNull(payload.filter),
             enrichment: mapOrNull(payload.enrichment),
-            summary: mapOrNull(payload.summary)
+            summary: mapOrNull(payload.summary),
+            access: mapOrNull(payload.access)
         ).readCommon(payload)
     }
 
@@ -63,6 +66,7 @@ class JenkinsOperatorReport extends OperatorReport {
         if (filter) payload.filter = filter
         if (enrichment) payload.enrichment = enrichment
         if (summary) payload.summary = summary
+        if (access) payload.access = access
         payload
     }
 
@@ -78,6 +82,7 @@ class JenkinsOperatorReport extends OperatorReport {
         line(output, "  Fetched: ${fetchedAt}")
         line(output, "  Status: ${status.value}")
         if (message) line(output, "  Message: ${redaction.redact(message)}")
+        if (access) renderAccess(output)
         if (operation == 'health' && coreVersion) line(output, "  Jenkins core: ${coreVersion}")
         if (required?.requested) {
             Set verified = (required.requested as Set) -
@@ -110,6 +115,12 @@ class JenkinsOperatorReport extends OperatorReport {
             String candidate = item.candidate_version ? " -> ${item.candidate_version}" : ''
             line(output, "  - ${item.short_name} ${item.installed_version}: ${item.remediation_status}${candidate}")
         }
+    }
+
+    private void renderAccess(StringBuilder output) {
+        if (access.strategy) line(output, "  Strategy: ${access.strategy}")
+        if (access.realm) line(output, "  Realm: ${access.realm}")
+        if (access.login) line(output, "  User: ${access.login} found=${access.found} groups=${access.groups ?: 0}")
     }
 
     private static void renderRunScriptItem(StringBuilder output, Map item) {

@@ -4,6 +4,7 @@ import ai.worklog.framework.core.FrameworkPaths
 import ai.worklog.framework.core.GlobalConfig
 import ai.worklog.framework.core.JsonFiles
 import ai.worklog.framework.core.Status
+import ai.worklog.framework.jenkins.JenkinsAccessScript
 import ai.worklog.framework.jenkins.JenkinsCredentialSecretScript
 import ai.worklog.framework.jenkins.JenkinsLdapSearchScript
 import ai.worklog.framework.jenkins.JenkinsScriptGuard
@@ -27,6 +28,10 @@ class JenkinsAdapter {
     private static final int CREDENTIAL_SECRET_MAX_BYTES = 8388608
     private static final int CREDENTIAL_SECRET_RESPONSE_MAX_CHARACTERS = 12582912
     private static final int LDAP_SEARCH_RESPONSE_MAX_CHARACTERS = 4194304
+    private static final int ACCESS_RESPONSE_MAX_CHARACTERS = 4194304
+    private static final List<String> ACCESS_SUMMARY_KEYS = [
+        'strategy', 'strategy_class', 'realm', 'item', 'login', 'found', 'display_name', 'groups'
+    ]
 
     final FrameworkPaths paths
     final ReadOnlyHttp http
@@ -968,6 +973,208 @@ class JenkinsAdapter {
         ['login', 'display_name', 'mail', 'dn', 'server'].every { key ->
             map[key] == null || map[key] instanceof String
         } && map.jenkins_user instanceof Boolean
+    }
+
+    Map operatorAccess(String controller, String user, String item, String role, int timeout) {
+        String operation = 'access'
+        String fetchedAt = utcNow()
+        validateControllerId(controller)
+        Map rules = accessRules()
+        String login = user ? JenkinsAccessScript.validateLogin(user, rules.login_pattern.toString()) : null
+        String itemPath = item ? JenkinsAccessScript.validateItem(item) : null
+        Map roleSpec = role ? JenkinsAccessScript.parseRole(role) : null
+        Map controllers = loadControllers()
+        if (!controllers[controller]) {
+            return errorReport(operation, controller, fetchedAt, "Controller '${controller}' not found")
+        }
+        Map info = (Map) controllers[controller]
+        if (!info.url?.toString() || !info.user?.toString() || !info.token?.toString()) {
+            return blockedReport(operation, controller, fetchedAt, 'Controller credentials unavailable')
+        }
+        int maxEntries = operatorLimits().access_entries_max as int
+        Map request = [login: login, item: itemPath, role: role, target: role ?: '']
+        Map outcome = accessScriptResult(
+            operation,
+            controller,
+            fetchedAt,
+            info,
+            JenkinsAccessScript.renderRead(login, itemPath, roleSpec, maxEntries),
+            timeout,
+            request
+        )
+        if (outcome.report) {
+            return (Map) outcome.report
+        }
+        Map payload = (Map) outcome.payload
+        List items = (List) payload.items
+        boolean truncated = payload.truncated == true
+        [
+            operation: operation,
+            controller: controller,
+            fetched_at: fetchedAt,
+            status: truncated ? Status.DEGRADED : Status.READY,
+            message: truncated ?
+                "Access entries truncated at ${maxEntries}; narrow with --user, --role or --item".toString() :
+                "${items.size()} access entries".toString(),
+            access: accessSummary(payload),
+            items: items
+        ]
+    }
+
+    Map operatorAccessChange(
+        String operation,
+        String controller,
+        String user,
+        String role,
+        List<String> permissions,
+        String item,
+        boolean apply,
+        int timeout
+    ) {
+        String fetchedAt = utcNow()
+        validateControllerId(controller)
+        Map rules = accessRules()
+        String login = JenkinsAccessScript.validateLogin(user, rules.login_pattern.toString())
+        Map roleSpec = role ? JenkinsAccessScript.parseRole(role) : null
+        List<String> permissionIds = JenkinsAccessScript.validatePermissions(permissions)
+        String itemPath = item ? JenkinsAccessScript.validateItem(item) : null
+        Map blocked = adminPrecheck(operation, controller, fetchedAt)
+        if (blocked) {
+            return blocked
+        }
+        Map info = (Map) loadControllers()[controller]
+        String change = operation == 'access-revoke' ? 'revoke' : 'grant'
+        List<String> forbidden = ((List) (rules.forbidden_permissions ?: []))*.toString()
+        String target = JenkinsAccessScript.target(roleSpec, permissionIds, itemPath)
+        Map request = [login: login, item: itemPath, role: role, target: target]
+        Map planned = accessScriptResult(
+            operation,
+            controller,
+            fetchedAt,
+            info,
+            JenkinsAccessScript.renderChange(change, false, login, roleSpec, permissionIds, itemPath, forbidden),
+            timeout,
+            request
+        )
+        if (planned.report || !apply) {
+            return planned.report ? (Map) planned.report : accessChangeReport(
+                operation,
+                controller,
+                fetchedAt,
+                (Map) planned.payload,
+                "${change == 'grant' ? 'Grant' : 'Revoke'} of ${target} for ${login} planned; rerun with --apply".toString()
+            )
+        }
+        Map applied = accessScriptResult(
+            operation,
+            controller,
+            fetchedAt,
+            info,
+            JenkinsAccessScript.renderChange(change, true, login, roleSpec, permissionIds, itemPath, forbidden),
+            timeout,
+            request
+        )
+        if (applied.report) {
+            return (Map) applied.report
+        }
+        accessChangeReport(
+            operation,
+            controller,
+            fetchedAt,
+            (Map) applied.payload,
+            "${change == 'grant' ? 'Granted' : 'Revoked'} ${target} for ${login}; verified".toString()
+        )
+    }
+
+    private Map accessScriptResult(
+        String operation,
+        String controller,
+        String fetchedAt,
+        Map info,
+        String script,
+        int timeout,
+        Map request
+    ) {
+        Map response = scriptConsole.execute(
+            info.url.toString(),
+            info.user.toString(),
+            info.token.toString(),
+            script,
+            timeout,
+            ACCESS_RESPONSE_MAX_CHARACTERS
+        )
+        int statusCode = (response.code ?: 0) as int
+        if (accessBlocked(statusCode)) {
+            return [report: blockedReport(operation, controller, fetchedAt, "Jenkins returned HTTP ${statusCode}")]
+        }
+        if (statusCode != 200) {
+            return [report: errorReport(
+                operation,
+                controller,
+                fetchedAt,
+                statusCode ? "Jenkins returned HTTP ${statusCode}" : 'Jenkins access script failed'
+            )]
+        }
+        Object parsed
+        try {
+            parsed = new JsonSlurper().parseText(response.body?.toString() ?: '')
+        } catch (Exception ignored) {
+            parsed = null
+        }
+        if (!(parsed instanceof Map) || !(((Map) parsed).status in ['ok', 'error'])) {
+            return [report: errorReport(operation, controller, fetchedAt, 'Malformed Jenkins access response')]
+        }
+        Map payload = (Map) parsed
+        if (payload.status == 'error') {
+            String code = payload.code?.toString()
+            Map report = errorReport(
+                operation,
+                controller,
+                fetchedAt,
+                JenkinsAccessScript.errorMessage(code, payload, request)
+            )
+            report.error_kind = code in JenkinsAccessScript.USER_REFUSALS ? 'user' : 'system'
+            report.access = accessSummary(payload)
+            report.items = payload.items instanceof List ? (List) payload.items : []
+            return [report: report]
+        }
+        if (!(payload.items instanceof List) || !((List) payload.items).every { it instanceof Map }) {
+            return [report: errorReport(operation, controller, fetchedAt, 'Malformed Jenkins access response')]
+        }
+        [payload: payload]
+    }
+
+    private static Map accessChangeReport(
+        String operation,
+        String controller,
+        String fetchedAt,
+        Map payload,
+        String message
+    ) {
+        [
+            operation: operation,
+            controller: controller,
+            fetched_at: fetchedAt,
+            status: Status.READY,
+            message: message,
+            access: accessSummary(payload),
+            items: payload.items
+        ]
+    }
+
+    private static Map accessSummary(Map payload) {
+        payload.subMap(ACCESS_SUMMARY_KEYS)
+    }
+
+    private Map accessRules() {
+        Map access = operatorRules.access instanceof Map ? (Map) operatorRules.access : [:]
+        [
+            login_pattern: access.login_pattern ?: '^[A-Za-z0-9._@-]{1,64}$',
+            forbidden_permissions: access.forbidden_permissions ?: [
+                'hudson.model.Hudson.Administer',
+                'hudson.model.Hudson.RunScripts'
+            ]
+        ]
     }
 
     Map operatorWhoami(String controller, int timeout) {
@@ -1997,7 +2204,8 @@ class JenkinsAdapter {
             artifacts_max: (limits.artifacts_max ?: 200) as int,
             ldap_search_default: (limits.ldap_search_default ?: 50) as int,
             ldap_search_max: (limits.ldap_search_max ?: 500) as int,
-            ldap_query_max_length: (limits.ldap_query_max_length ?: 128) as int
+            ldap_query_max_length: (limits.ldap_query_max_length ?: 128) as int,
+            access_entries_max: (limits.access_entries_max ?: 2000) as int
         ]
     }
 

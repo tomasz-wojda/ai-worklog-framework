@@ -26,13 +26,52 @@ ai-worklog service jenkins plugins install primary bouncycastle-api git --apply
 ai-worklog service jenkins safe-restart primary
 ai-worklog service jenkins safe-restart primary --apply
 ai-worklog service jenkins ldap-search primary --query 'mkwiat*|pbakier*'
-ai-worklog service jenkins ldap-search primary --query daszew --limit 10
+ai-worklog service jenkins ldap-search primary --query pdasz --limit 10
+ai-worklog service jenkins access primary
+ai-worklog service jenkins access primary --user user1
+ai-worklog service jenkins access primary --user user1 --item Folder1
+ai-worklog service jenkins access primary --role project:TeamA
+ai-worklog service jenkins access-grant primary user1 --role project:TeamA
+ai-worklog service jenkins access-grant primary user1 --role project:TeamA --apply
+ai-worklog service jenkins access-grant primary user1 --permission hudson.model.Item.Read --item Folder1 --apply
+ai-worklog service jenkins access-revoke primary user1 --role project:TeamA --apply
 ```
 
 `ldap-search` runs a built-in read-only Script Console query against the
 controller's LDAP security realm, without requiring `run_scripts`, and
 returns login, display name, mail, DN, and whether a Jenkins user record
-exists.
+exists. Terms are prefix matches against login, display name and mail; `|`
+separates up to 10 terms, and `*` is allowed anywhere except at the start of a
+term, because a leading wildcard is an unindexed directory search.
+
+`access` is a built-in read-only Script Console query that does not require
+`run_scripts`. It reports the authorization strategy (`role-based`,
+`global-matrix`, `project-matrix` or `unsupported`) and the security realm.
+On role-based controllers it lists roles with their pattern, permissions and
+members; on matrix controllers it lists each user or group with its
+permissions. `--user` checks the login in the security realm, reports its
+group count, and keeps only entries that apply to it, each with `via` set to
+`user`, `group:<name>` or `either`. `--role TYPE:NAME` shows one role, where
+TYPE is `global`, `project` or `agent`. `--item` takes an exact,
+case-sensitive job or folder full name: on role-based controllers it lists the
+project roles whose pattern matches it, and on a project matrix it reads that
+item's own matrix. An unknown item is reported with up to five names that
+start with the same text ignoring case. `--role` and `--item` cannot be
+combined.
+
+`access-grant` and `access-revoke` run only where `<id>.admin_actions=true`.
+Without `--apply` they read the controller and report the planned change.
+`access-grant` adds a user entry to an existing role with `--role`, or adds
+matrix permissions with repeated `--permission`, globally or with `--item` on
+an item that already has a matrix. `access-revoke` removes a user entry from
+an existing role and supports role-based controllers only. Both refuse an
+unknown login, a missing role, permission or item, a grant that already
+exists, a revoke the user holds only through a group, revoking the account the
+tool authenticates as, and any role or permission listed in
+`access.forbidden_permissions`. With `--apply` the controller re-checks,
+changes, saves and re-reads the entry, and the report is an error unless the
+change is verified. Undo a grant with `access-revoke` or a matrix change in
+Jenkins.
 
 Jenkins operations do not mutate the controller, except `run-script --apply`,
 which runs Groovy with full controller privileges in the Script Console, and

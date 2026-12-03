@@ -94,6 +94,9 @@ class JenkinsCommands {
             if (dispatchAction == 'ldap-search') {
                 validateLdapSearchQuery(parsed)
             }
+            if (dispatchAction in ['access', 'access-grant', 'access-revoke']) {
+                validateAccessTarget(dispatchAction, parsed)
+            }
             payload = dispatch(dispatchAction, parsed, adapter, settings, scriptInput)
         } catch (UsageError exception) {
             JenkinsOperatorReport report = errorReport(
@@ -290,6 +293,26 @@ class JenkinsCommands {
                     parsed.value('--limit').toString() as int,
                     settings.timeout_seconds as int
                 )
+            case 'access':
+                return adapter.operatorAccess(
+                    parsed.positional('controller'),
+                    parsed.value('--user')?.toString(),
+                    parsed.value('--item')?.toString(),
+                    parsed.value('--role')?.toString(),
+                    settings.script_timeout_seconds as int
+                )
+            case 'access-grant':
+            case 'access-revoke':
+                return adapter.operatorAccessChange(
+                    action,
+                    parsed.positional('controller'),
+                    parsed.positional('login'),
+                    parsed.value('--role')?.toString(),
+                    parsed.values('--permission'),
+                    parsed.value('--item')?.toString(),
+                    parsed.flag('--apply'),
+                    settings.script_timeout_seconds as int
+                )
             default:
                 throw new UsageError(
                     "Unknown action for service jenkins: ${action}",
@@ -312,7 +335,8 @@ class JenkinsCommands {
         }
         List<String> optionsWithValues = [
             '--builds', '--require', '--plugin', '--enrich', '--domain',
-            '--limit', '--folder', '--query', '--view', '--id', '--script'
+            '--limit', '--folder', '--query', '--view', '--id', '--script',
+            '--user', '--item', '--role', '--permission'
         ]
         int index = 0
         while (index < args.size()) {
@@ -348,6 +372,25 @@ class JenkinsCommands {
                 'service jenkins',
                 'ldap-search'
             )
+        }
+    }
+
+    private static void validateAccessTarget(String action, ParsedArguments parsed) {
+        boolean role = parsed.value('--role') != null
+        boolean permissions = !parsed.values('--permission').isEmpty()
+        boolean item = parsed.value('--item') != null
+        String message = null
+        if (action == 'access' && role && item) {
+            message = 'access accepts --role or --item, not both'
+        } else if (action == 'access-grant' && role == permissions) {
+            message = 'access-grant requires exactly one of --role or --permission'
+        } else if (action == 'access-grant' && item && !permissions) {
+            message = 'access-grant --item requires --permission'
+        } else if (action == 'access-revoke' && !role) {
+            message = 'access-revoke requires --role'
+        }
+        if (message) {
+            throw new UsageError(message, 'service jenkins', action)
         }
     }
 

@@ -151,12 +151,13 @@ commands:
         )
     }
 
-    void testJenkinsRenderingListsNineteenActions() {
+    void testJenkinsRenderingListsTwentyTwoActions() {
         List<Map> actions = contract.children(['service', 'jenkins'])
         String rendered = new UsageRenderer(contract).renderPath(['service', 'jenkins'])
-        assertEquals(19, actions.size())
+        assertEquals(22, actions.size())
         assertTrue(actions*.name.contains('safe-restart'))
         assertTrue(actions*.name.contains('ldap-search'))
+        assertTrue(actions*.name.containsAll(['access', 'access-grant', 'access-revoke']))
         actions*.name.each { assertTrue(rendered.contains(it.toString())) }
     }
 
