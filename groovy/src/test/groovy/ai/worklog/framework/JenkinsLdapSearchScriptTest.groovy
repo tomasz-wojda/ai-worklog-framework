@@ -8,7 +8,7 @@ import java.nio.charset.StandardCharsets
 
 class JenkinsLdapSearchScriptTest extends GroovyTestCase {
     void testTermWithoutWildcardMatchesSubstring() {
-        assertEquals(['*daszew*'], JenkinsLdapSearchScript.terms('daszew', 128))
+        assertEquals(['daszew*'], JenkinsLdapSearchScript.terms('daszew', 128))
     }
 
     void testPipeSeparatesTrimmedWildcardTerms() {
@@ -16,7 +16,7 @@ class JenkinsLdapSearchScriptTest extends GroovyTestCase {
     }
 
     void testFilterSpecialCharactersAreEscaped() {
-        assertEquals(['*a\\28b\\29\\5cc*'], JenkinsLdapSearchScript.terms('a(b)\\c', 128))
+        assertEquals(['a\\28b\\29\\5cc*'], JenkinsLdapSearchScript.terms('a(b)\\c', 128))
     }
 
     void testInvalidQueriesAreRejected() {
@@ -25,12 +25,13 @@ class JenkinsLdapSearchScriptTest extends GroovyTestCase {
         assertTrue(rejection('x' * 129).contains('longer than 128 characters'))
         assertTrue(rejection('ab\u0007cd').contains('control characters'))
         assertTrue(rejection((1..11).collect { "term${it}" }.join('|')).contains('at most 10 terms'))
-        assertTrue(rejection('*').contains("term '*' needs at least 2 characters"))
+        assertTrue(rejection('*').contains("term '*' cannot start with *"))
+        assertTrue(rejection('*daszew').contains("term '*daszew' cannot start with *"))
         assertTrue(rejection('a*').contains("term 'a*' needs at least 2 characters"))
     }
 
     void testRenderReplacesPlaceholdersAndEncodesTerms() {
-        List<String> terms = ['mkwiat*', '*daszew*']
+        List<String> terms = ['mkwiat*', 'daszew*']
         String script = JenkinsLdapSearchScript.render(terms, 25, 30000)
         assertFalse(script.contains('__TERMS__'))
         assertFalse(script.contains('__LIMIT__'))

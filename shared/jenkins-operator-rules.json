@@ -34,6 +34,10 @@
     "safe_restart_path": "/safeRestart",
     "success_codes": [200, 302, 303]
   },
+  "access": {
+    "forbidden_permissions": ["hudson.model.Hudson.Administer", "hudson.model.Hudson.RunScripts"],
+    "login_pattern": "^[A-Za-z0-9._@-]{1,64}$"
+  },
   "vulnerabilities": {
     "update_center_url_template": "https://updates.jenkins.io/{core}/update-center.actual.json",
     "update_center_fallback_url": "https://updates.jenkins.io/current/update-center.actual.json",
@@ -55,7 +59,8 @@
     "artifacts_max": 200,
     "ldap_search_default": 50,
     "ldap_search_max": 500,
-    "ldap_query_max_length": 128
+    "ldap_query_max_length": 128,
+    "access_entries_max": 2000
   },
   "api_trees": {
     "health": "mode,quietingDown,numExecutors,nodeDescription",

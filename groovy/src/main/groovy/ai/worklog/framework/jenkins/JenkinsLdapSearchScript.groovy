@@ -138,6 +138,11 @@ try {
             throw new IllegalArgumentException("Invalid query: at most ${MAX_TERMS} terms")
         }
         parts.collect { String term ->
+            if (term.startsWith('*')) {
+                throw new IllegalArgumentException(
+                    "Invalid query: term '${term}' cannot start with * (unindexed directory search)"
+                )
+            }
             if (term.replace('*', '').length() < MIN_TERM_CHARACTERS) {
                 throw new IllegalArgumentException(
                     "Invalid query: term '${term}' needs at least ${MIN_TERM_CHARACTERS} characters besides *"
@@ -147,7 +152,7 @@ try {
                 .replace('\\', '\\5c')
                 .replace('(', '\\28')
                 .replace(')', '\\29')
-            term.contains('*') ? escaped : "*${escaped}*".toString()
+            term.contains('*') ? escaped : "${escaped}*".toString()
         }
     }
 
