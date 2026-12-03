@@ -1855,6 +1855,58 @@
                   "takes_value": false
                 }
               ]
+            },
+            {
+              "name": "access-revoke",
+              "description": "Remove a user entry from an existing role or matrix permissions; dry-run unless --apply is supplied",
+              "kind": "action",
+              "positionals": [
+                {"use": "jenkins_controller"},
+                {
+                  "name": "login",
+                  "description": "Security realm login to revoke",
+                  "required": true,
+                  "value": {
+                    "pattern": "^[A-Za-z0-9._@-]{1,64}$",
+                    "help_values": "LOGIN"
+                  }
+                }
+              ],
+              "options": [
+                {"use": "json"},
+                {
+                  "name": "--role",
+                  "description": "Existing role-strategy role as global, project or agent type and name",
+                  "takes_value": true,
+                  "value": {
+                    "pattern": "^(global|project|agent):\\S.*$",
+                    "help_values": "TYPE:NAME"
+                  }
+                },
+                {
+                  "name": "--permission",
+                  "description": "Matrix permission identifier",
+                  "takes_value": true,
+                  "repeatable": true,
+                  "value": {
+                    "pattern": "^[A-Za-z0-9_.$]+$",
+                    "help_values": "PERMISSION"
+                  }
+                },
+                {
+                  "name": "--item",
+                  "description": "Revoke on the existing matrix of one job or folder full name",
+                  "takes_value": true,
+                  "value": {
+                    "help_values": "PATH"
+                  }
+                },
+                {
+                  "name": "--apply",
+                  "description": "Apply the revoke and verify it",
+                  "takes_value": false
+                }
+              ]
             }
           ]
         },

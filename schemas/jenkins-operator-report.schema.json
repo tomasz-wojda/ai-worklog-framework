@@ -27,7 +27,10 @@
         "views",
         "whoami",
         "credential-domains",
-        "ldap-search"
+        "ldap-search",
+        "access",
+        "access-grant",
+        "access-revoke"
       ]
     },
     "fetched_at": {"type": "string", "format": "date-time"},
@@ -81,6 +84,20 @@
         "BLOCKED": {"type": "integer", "minimum": 0}
       },
       "required": ["installed", "scanned", "affected", "REMEDIABLE", "UNFIXABLE", "BLOCKED"],
+      "additionalProperties": false
+    },
+    "access": {
+      "type": "object",
+      "properties": {
+        "strategy": {"type": "string"},
+        "strategy_class": {"type": "string"},
+        "realm": {"type": "string"},
+        "item": {"type": ["string", "null"]},
+        "login": {"type": ["string", "null"]},
+        "found": {"type": ["boolean", "null"]},
+        "display_name": {"type": ["string", "null"]},
+        "groups": {"type": ["integer", "null"], "minimum": 0}
+      },
       "additionalProperties": false
     },
     "required": {
