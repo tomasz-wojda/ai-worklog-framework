@@ -301,9 +301,7 @@ def build_parser() -> argparse.ArgumentParser:
     toolchain_parser = subparsers.add_parser(
         "toolchain", help="Python/Java/Groovy runtime detection", parents=[parent_parser]
     )
-    toolchain_sub = toolchain_parser.add_subparsers(dest="toolchain_action")
-    toolchain_sub.add_parser("check", help="Check active runtimes", parents=[parent_parser])
-    toolchain_sub.add_parser("list", help="List active runtimes", parents=[parent_parser])
+    toolchain_parser.add_argument("toolchain_args", nargs="*", help=argparse.SUPPRESS)
 
     jenkins_parser = subparsers.add_parser("jenkins", help="Jenkins operator", parents=[parent_parser])
     jenkins_sub = jenkins_parser.add_subparsers(dest="jenkins_action")

@@ -4,20 +4,12 @@ import java.util.concurrent.TimeUnit
 
 class ToolchainCommands {
     static int run(String action, List<String> args, File frameworkRoot, Map config) {
-        Map toolchain = config.toolchain instanceof Map ? (Map) config.toolchain : [:]
-        Map<Integer, Map> javaRuntimes = detectJava(toolchain)
-        Map<Integer, Map> groovyRuntimes = detectGroovy(toolchain)
-
-        switch (action) {
-            case 'check':
-                return check(javaRuntimes, groovyRuntimes)
-            case 'list':
-                list(javaRuntimes, groovyRuntimes)
-                return 0
-            default:
-                println 'Usage: ai-worklog toolchain {check|list}'
-                return 1
+        if (action || args) {
+            println 'Usage: ai-worklog toolchain'
+            return 1
         }
+        Map toolchain = config.toolchain instanceof Map ? (Map) config.toolchain : [:]
+        check(detectJava(toolchain), detectGroovy(toolchain))
     }
 
     static String detectPythonVersion() {
@@ -41,20 +33,6 @@ class ToolchainCommands {
         boolean ready = rows.every { it[0] == 'OK' }
         println "Toolchain: ${ready ? 'READY' : 'BLOCKED'}"
         ready ? 0 : 1
-    }
-
-    static void list(Map<Integer, Map> javaRuntimes, Map<Integer, Map> groovyRuntimes) {
-        println 'Detected runtimes:'
-        String pythonVersion = detectPythonVersion()
-        println "  [${pythonVersion ? 'OK' : 'BLOCKED'}] python3: ${pythonVersion ?: 'Not detected'}"
-        javaRuntimes.each { major, runtime ->
-            println "  [OK] java:${major}: ${runtime.version}"
-        }
-        if (!javaRuntimes) println '  [DEGRADED] java: No Java runtimes detected'
-        groovyRuntimes.each { major, runtime ->
-            println "  [OK] groovy:${major}: ${runtime.version} @ ${runtime.executable}"
-        }
-        if (!groovyRuntimes) println '  [DEGRADED] groovy: No Groovy runtimes detected'
     }
 
     static Map<Integer, Map> detectJava(Map config) {

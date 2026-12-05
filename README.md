@@ -392,8 +392,7 @@ classpath entries exist; otherwise it falls back to running the sources with
 changing the JDK or Groovy installation.
 
 ```bash
-ai-worklog toolchain check
-ai-worklog toolchain list
+ai-worklog toolchain
 ```
 
 Run a workspace Groovy tool:
