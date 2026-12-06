@@ -11,6 +11,7 @@
     "comment_max_characters": 4096,
     "issue_comment_max_characters": 32767,
     "error_body_max_characters": 1024,
+    "jql_max_characters": 2000,
     "write_response_max_characters": 65536,
     "assets_search_default": 50,
     "assets_search_max": 500,
@@ -70,6 +71,18 @@
   ],
   "rejected_fields": ["summary", "status", "project", "updated", "resolutiondate"],
   "reporter_fields": ["summary", "status", "issuetype", "priority", "project", "created", "updated"],
+  "search_fields": [
+    "summary",
+    "status",
+    "issuetype",
+    "priority",
+    "project",
+    "assignee",
+    "reporter",
+    "created",
+    "updated",
+    "resolutiondate"
+  ],
   "board": {
     "columns": ["Do zrobienia", "Zablokowane", "W trakcie", "Testy", "Gotowe", "Odrzucone", "Inne"],
     "rejected_column": "Odrzucone",

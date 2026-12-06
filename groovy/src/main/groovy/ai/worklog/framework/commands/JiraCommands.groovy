@@ -130,6 +130,12 @@ class JiraCommands {
                     parsed.variadic('display_name').join(' '),
                     parsed.value('--limit').toString() as int
                 )
+            case 'search':
+                return jira.search(
+                    validJql(parsed.variadic('jql').join(' '), jira.rules),
+                    parsed.value('--limit').toString() as int,
+                    parsed.flag('--count')
+                )
             case 'tempo':
                 return tempo.daily(validDate(parsed.positional('date')))
             case 'verify':
@@ -250,6 +256,21 @@ class JiraCommands {
         } catch (CharacterCodingException ignored) {
             throw new IllegalArgumentException("Comment file is not valid UTF-8: ${file.path}")
         }
+    }
+
+    private static String validJql(String supplied, Map rules) {
+        String jql = supplied?.trim() ?: ''
+        int maximum = ((Map) rules.limits).jql_max_characters as int
+        if (!jql) {
+            throw new IllegalArgumentException('Invalid JQL: query is empty')
+        }
+        if (jql.length() > maximum) {
+            throw new IllegalArgumentException("Invalid JQL: exceeds ${maximum} characters")
+        }
+        if (jql.any { Character.isISOControl(it as char) }) {
+            throw new IllegalArgumentException('Invalid JQL: contains control characters')
+        }
+        jql
     }
 
     private static String validDate(String supplied) {

@@ -225,10 +225,10 @@ commands:
         }
     }
 
-    void testJiraRenderingListsTwentyThreeActions() {
+    void testJiraRenderingListsTwentyFourActions() {
         List<Map> actions = contract.children(['service', 'jira'])
         String rendered = new UsageRenderer(contract).renderPath(['service', 'jira'])
-        assertEquals(23, actions.size())
+        assertEquals(24, actions.size())
         actions*.name.each { assertTrue(rendered.contains(it.toString())) }
         assertTrue(
             new UsageRenderer(contract)

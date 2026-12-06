@@ -27,6 +27,21 @@ Tempo logging is a dry-run unless `--apply` is supplied. Verification compares
 Tempo entries with primary files directly under `worklog/`; archived files and
 `_jira.log` or `_raw.log` companions are excluded.
 
+```bash
+ai-worklog service jira search "assignee = currentUser() ORDER BY updated DESC" --limit 20
+ai-worklog service jira search "project = PROJ AND created >= 2026-01-01" --count
+ai-worklog service jira search "reporter = currentUser()" --json
+```
+
+`search` runs an arbitrary JQL query as a read-only GET on
+`/rest/api/2/search` with the same credentials, which are never printed. It
+returns key, summary, status, type, priority, project, assignee, reporter,
+created, updated, and resolution date, plus the Jira total. `--limit` defaults
+to `limits.search_default` (200) and is capped at `limits.search_max` (500);
+`--count` prints only the total. JQL is limited to `limits.jql_max_characters`
+(2000) and must not contain control characters. Invalid JQL reports Jira's
+error messages, bounded by `limits.error_body_max_characters`.
+
 `comment` takes the body as text words or from a UTF-8 `--file`, in Jira wiki
 markup, and is a dry-run unless `--apply` is supplied. Every run checks the
 issue, resolves each `[~username]` mention through `/rest/api/2/user`, and

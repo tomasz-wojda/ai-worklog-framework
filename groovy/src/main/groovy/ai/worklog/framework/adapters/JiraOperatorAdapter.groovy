@@ -82,7 +82,7 @@ class JiraOperatorAdapter {
         if (!credentials) {
             return blocked('summary', 'Jira credentials unavailable')
         }
-        Map searched = search(
+        Map searched = searchIssues(
             rules.summary_jql.toString(),
             (List<String>) rules.summary_fields,
             limit,
@@ -152,7 +152,7 @@ class JiraOperatorAdapter {
             return blocked('rejected', "No status IDs configured for '${rejectedColumn}'")
         }
         String jql = "assignee = currentUser() AND status in (${ids.join(', ')}) ORDER BY updated DESC"
-        Map searched = search(jql, (List<String>) rules.rejected_fields, limit, credentials)
+        Map searched = searchIssues(jql, (List<String>) rules.rejected_fields, limit, credentials)
         if (searched.failure) {
             return failure('rejected', searched)
         }
@@ -171,7 +171,7 @@ class JiraOperatorAdapter {
         }
         String escaped = displayName.replace('\\', '\\\\').replace('"', '\\"')
         String jql = "reporter = \"${escaped}\" ORDER BY created DESC"
-        Map searched = search(jql, (List<String>) rules.reporter_fields, limit, credentials)
+        Map searched = searchIssues(jql, (List<String>) rules.reporter_fields, limit, credentials)
         if (searched.failure) {
             return failure('reporter', searched, [reporter: displayName])
         }
@@ -180,6 +180,36 @@ class JiraOperatorAdapter {
             Status.READY,
             ((List<Map>) searched.items).collect { normalizeSummaryIssue(it) },
             [reporter: displayName, truncated: searched.truncated as boolean]
+        )
+    }
+
+    Map search(String jql, int limit, boolean countOnly) {
+        Map credentials = credentials()
+        if (!credentials) {
+            return blocked('search', 'Jira credentials unavailable', [query: jql])
+        }
+        Map searched = countOnly ?
+            countIssues(jql, credentials) :
+            searchIssues(jql, (List<String>) rules.search_fields, limit, credentials)
+        if (searched.failure) {
+            if (searched.code == 400 && searched.messages) {
+                return report(
+                    'search',
+                    Status.ERROR,
+                    [],
+                    [message: "Invalid JQL: ${searched.messages}".toString(), error_kind: 'user', query: jql]
+                )
+            }
+            return failure('search', searched, [query: jql])
+        }
+        List<Map> items = countOnly ?
+            [] :
+            ((List<Map>) searched.items).collect { normalizeSearchIssue(it) }
+        report(
+            'search',
+            Status.READY,
+            items,
+            [query: jql, total: searched.total, truncated: searched.truncated as boolean]
         )
     }
 
@@ -199,7 +229,7 @@ class JiraOperatorAdapter {
     Map get(String path, Map credentials) {
         String url = "${credentials.url.replaceAll(/\/+$/, '')}${path}"
         Map response = http.get(url, headers(credentials), timeout())
-        parseResponse(response)
+        parseResponse(response, ((Map) rules.limits).error_body_max_characters as int)
     }
 
     Map headers(Map credentials) {
@@ -246,21 +276,37 @@ class JiraOperatorAdapter {
         report(operation, status, [], [message: message] + context)
     }
 
-    private Map search(String jql, List<String> fields, int limit, Map credentials) {
+    private Map countIssues(String jql, Map credentials) {
+        Map result = get("${apiPath('search')}?${searchQuery(jql, 0, 0, ['key'])}", credentials)
+        if (result.failure) {
+            return result
+        }
+        Map payload = result.data instanceof Map ? (Map) result.data : [:]
+        if (!(payload.total instanceof Number)) {
+            return [failure: true, code: 0]
+        }
+        [items: [], truncated: false, total: payload.total as int]
+    }
+
+    private static String searchQuery(String jql, int startAt, int maxResults, List<String> fields) {
+        [
+            jql: jql,
+            startAt: startAt.toString(),
+            maxResults: maxResults.toString(),
+            fields: fields.join(',')
+        ].collect { key, value ->
+            "${URLEncoder.encode(key.toString(), 'UTF-8')}=${URLEncoder.encode(value.toString(), 'UTF-8')}"
+        }.join('&')
+    }
+
+    private Map searchIssues(String jql, List<String> fields, int limit, Map credentials) {
         List<Map> items = []
         int startAt = 0
         int pageSize = Math.min(((Map) rules.limits).page_size as int, limit)
         int total = Integer.MAX_VALUE
         while (startAt < total && items.size() < limit) {
             int requested = Math.min(pageSize, limit - items.size())
-            String query = [
-                jql: jql,
-                startAt: startAt.toString(),
-                maxResults: requested.toString(),
-                fields: fields.join(',')
-            ].collect { key, value ->
-                "${URLEncoder.encode(key.toString(), 'UTF-8')}=${URLEncoder.encode(value.toString(), 'UTF-8')}"
-            }.join('&')
+            String query = searchQuery(jql, startAt, requested, fields)
             Map result = get("${apiPath('search')}?${query}", credentials)
             if (result.failure) {
                 return result
@@ -383,9 +429,13 @@ class JiraOperatorAdapter {
         ]
     }
 
-    private static Map parseResponse(Map response) {
+    private static Map parseResponse(Map response, int messageMaxCharacters) {
         int code = (response.code ?: 0) as int
-        if (code == 0 || code >= 400) {
+        if (code == 400) {
+            String messages = errorMessages(response.body?.toString(), messageMaxCharacters)
+            return messages ? [failure: true, code: code, messages: messages] : [failure: true, code: code]
+        }
+        if (code == 0 || code > 400) {
             return [failure: true, code: code]
         }
         try {
@@ -397,6 +447,25 @@ class JiraOperatorAdapter {
                 [failure: true, code: 0]
         } catch (Exception ignored) {
             [failure: true, code: 0]
+        }
+    }
+
+    private static String errorMessages(String body, int maxCharacters) {
+        if (!body?.trim()) {
+            return ''
+        }
+        try {
+            Object data = new JsonSlurper().parseText(body)
+            if (!(data instanceof Map)) {
+                return ''
+            }
+            List<String> messages = ((List) (data.errorMessages instanceof List ? data.errorMessages : []))*.toString()
+            if (data.errors instanceof Map) {
+                messages.addAll(((Map) data.errors).values()*.toString())
+            }
+            messages.findAll { it?.trim() }.join('; ').take(maxCharacters)
+        } catch (Exception ignored) {
+            ''
         }
     }
 
@@ -468,6 +537,14 @@ class JiraOperatorAdapter {
             resolution_date: fields.resolutiondate?.toString() ?: '',
             time_spent: fields.timetracking?.timeSpent?.toString() ?: '',
             time_spent_seconds: (fields.timespent ?: 0) as long
+        ]
+    }
+
+    private static Map normalizeSearchIssue(Map issue) {
+        Map fields = issue.fields instanceof Map ? (Map) issue.fields : [:]
+        normalizeSummaryIssue(issue) + [
+            assignee: fields.assignee?.displayName?.toString() ?: '',
+            reporter: fields.reporter?.displayName?.toString() ?: ''
         ]
     }
 

@@ -139,6 +139,98 @@ class JiraOperatorTest extends GroovyTestCase {
         assertTrue(report.message.contains('No status IDs configured'))
     }
 
+    void testSearchEncodesJqlAndNormalizesPeople() {
+        String requestedUrl
+        JiraOperatorAdapter adapter = adapter { method, url, headers, timeout ->
+            requestedUrl = url
+            response([total: 1, issues: [issuePayload()]])
+        }
+        Map report = adapter.search('project = PROJ AND text ~ "a&b"', 10, false)
+        assertEquals(Status.READY, report.status)
+        String decoded = URLDecoder.decode(requestedUrl, 'UTF-8')
+        assertTrue(decoded.contains('jql=project = PROJ AND text ~ "a&b"'))
+        assertTrue(decoded.contains("fields=${rules.search_fields.join(',')}"))
+        assertEquals('Assignee', report.items[0].assignee)
+        assertEquals('Reporter', report.items[0].reporter)
+        assertEquals('PROJ', report.items[0].project)
+        assertEquals(1, report.total)
+        assertEquals('project = PROJ AND text ~ "a&b"', report.query)
+    }
+
+    void testSearchLimitsAndTruncates() {
+        List<String> urls = []
+        JiraOperatorAdapter adapter = adapter { method, url, headers, timeout ->
+            urls << url
+            response([total: 5, issues: [[key: 'PROJ-1'], [key: 'PROJ-2']]])
+        }
+        Map report = adapter.search('project = PROJ', 2, false)
+        assertEquals(1, urls.size())
+        assertTrue(urls[0].contains('maxResults=2'))
+        assertEquals(['PROJ-1', 'PROJ-2'], report.items*.key)
+        assertTrue(report.truncated as boolean)
+        assertEquals(5, report.total)
+        String human = JiraOperatorReport.fromPayload(report).renderHuman(new Redaction(repository))
+        assertTrue(human.contains('  Total: 5'))
+        assertTrue(human.contains('  Truncated: true'))
+    }
+
+    void testSearchCountReturnsTotalOnly() {
+        String requestedUrl
+        JiraOperatorAdapter adapter = adapter { method, url, headers, timeout ->
+            requestedUrl = url
+            response([total: 42, issues: []])
+        }
+        Map report = adapter.search('project = PROJ', 200, true)
+        assertEquals(Status.READY, report.status)
+        assertTrue(requestedUrl.contains('maxResults=0'))
+        assertTrue(requestedUrl.contains('fields=key'))
+        assertEquals([], report.items)
+        assertEquals(42, report.total)
+        assertTrue(JiraOperatorReport.fromPayload(report).renderJson(new Redaction(repository)).contains('"total": 42'))
+    }
+
+    void testSearchInvalidJqlReportsJiraMessages() {
+        ExitCodes exitCodes = new ExitCodes(repository)
+        JiraOperatorAdapter adapter = adapter { method, url, headers, timeout ->
+            [
+                code: 400,
+                body: JsonOutput.toJson([errorMessages: ["Field 'nope' does not exist"], errors: [:]]),
+                error: ''
+            ]
+        }
+        Map report = adapter.search('nope = 1', 10, false)
+        assertEquals(Status.ERROR, report.status)
+        assertEquals("Invalid JQL: Field 'nope' does not exist", report.message)
+        assertEquals('user', report.error_kind)
+        assertEquals(exitCodes.userError, exitCode(report, exitCodes))
+        Map count = adapter.search('nope = 1', 10, true)
+        assertEquals("Invalid JQL: Field 'nope' does not exist", count.message)
+    }
+
+    void testSearchBoundsJiraMessagesAndKeepsOtherFailures() {
+        rules.limits.error_body_max_characters = 20
+        Map bounded = adapter { method, url, headers, timeout ->
+            [code: 400, body: JsonOutput.toJson([errorMessages: ['x' * 100]]), error: '']
+        }.search('a = b', 10, false)
+        assertEquals("Invalid JQL: ${'x' * 20}".toString(), bounded.message)
+        Map plain = adapter { method, url, headers, timeout -> [code: 400, body: 'not json', error: ''] }
+            .search('a = b', 10, false)
+        assertEquals('Jira returned HTTP 400', plain.message)
+        Map unauthorized = adapter { method, url, headers, timeout -> [code: 401, body: '', error: ''] }
+            .search('a = b', 10, false)
+        assertEquals(Status.BLOCKED, unauthorized.status)
+        assertFalse(JsonOutput.toJson(unauthorized).contains('top-secret-token'))
+    }
+
+    void testSearchCliRejectsInvalidJql() {
+        ExitCodes exitCodes = new ExitCodes(repository)
+        assertEquals(exitCodes.userError, JiraCommands.run('search', ['   '], repository, paths))
+        assertEquals(exitCodes.userError, JiraCommands.run('search', ['x' * 2001], repository, paths))
+        assertEquals(exitCodes.userError, JiraCommands.run('search', ["a\u0001b"], repository, paths))
+        assertEquals(exitCodes.userError, JiraCommands.run('search', ['a', '--limit', '0'], repository, paths))
+        assertEquals(exitCodes.userError, JiraCommands.run('search', [], repository, paths))
+    }
+
     void testTempoDailyReturnsTotals() {
         TempoOperatorAdapter tempo = tempoAdapter(
             { method, url, headers, timeout ->

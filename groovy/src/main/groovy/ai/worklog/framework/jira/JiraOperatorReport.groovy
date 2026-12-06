@@ -21,6 +21,7 @@ class JiraOperatorReport extends OperatorReport {
     Integer schemaId
     Integer typeId
     Long boardId
+    Long total
     boolean dryRun
     boolean applied
     boolean truncated
@@ -38,6 +39,7 @@ class JiraOperatorReport extends OperatorReport {
             schemaId: payload.schema_id == null ? null : payload.schema_id as Integer,
             typeId: payload.type_id == null ? null : payload.type_id as Integer,
             boardId: payload.board_id == null ? null : payload.board_id as Long,
+            total: payload.total == null ? null : payload.total as Long,
             dryRun: payload.dry_run as boolean,
             applied: payload.applied as boolean,
             truncated: payload.truncated as boolean,
@@ -70,6 +72,9 @@ class JiraOperatorReport extends OperatorReport {
         }
         if (query) {
             result.query = redaction.redact(query)
+        }
+        if (total != null) {
+            result.total = total
         }
         if (env) {
             result.env = env
@@ -117,6 +122,9 @@ class JiraOperatorReport extends OperatorReport {
         }
         if (query) {
             output.append("  Query: ${redaction.redact(query)}").append(System.lineSeparator())
+        }
+        if (total != null) {
+            output.append("  Total: ${total}").append(System.lineSeparator())
         }
         if (schemaId != null) {
             output.append("  Schema: ${schemaId}").append(System.lineSeparator())

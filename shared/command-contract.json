@@ -1958,6 +1958,31 @@
               ]
             },
             {
+              "name": "search",
+              "description": "Run a read-only JQL search",
+              "kind": "action",
+              "positionals": [
+                {
+                  "name": "jql",
+                  "description": "JQL query",
+                  "required": true,
+                  "variadic": true,
+                  "value": {
+                    "help_values": "JQL"
+                  }
+                }
+              ],
+              "options": [
+                {"use": "json"},
+                {"use": "jira_limit"},
+                {
+                  "name": "--count",
+                  "description": "Print only the total match count",
+                  "takes_value": false
+                }
+              ]
+            },
+            {
               "name": "tempo",
               "description": "Show Tempo worklogs for one date",
               "kind": "action",
