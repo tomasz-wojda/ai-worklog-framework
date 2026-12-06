@@ -359,6 +359,53 @@ newrelic.url=https://api.eu.newrelic.com/v2
         assertEquals('Renamed Widget', state.widgetDetails['NEW-WIDGET'].title)
     }
 
+    void testAlertConditionUpdateUsesUpdateInputTypeAndSlideBy() {
+        writeProperties(defaultProperties())
+        Map state = baseState()
+        state.nrqlConditions = [[
+            id: 7001, name: 'CPU High', policy_id: 900, enabled: true,
+            nrql: [query: 'SELECT average(cpuPercent) FROM SystemSample'],
+            terms: [[
+                priority: 'CRITICAL', operator: 'ABOVE', threshold: 5,
+                thresholdDuration: 300, thresholdOccurrences: 'ALL'
+            ]],
+            signal: [aggregationWindow: 60, slideBy: 30], violation_time_limit_seconds: 3600
+        ]]
+        NewRelicAdapter client = adapter([:], state, true)
+        File conditionFile = workspaceFile('conditions/slide.json', JsonOutput.toJson([
+            name: 'CPU High',
+            enabled: true,
+            nrql: [query: 'SELECT average(cpuPercent) FROM SystemSample WHERE host != \'a\''],
+            signal: [aggregationWindow: 60, slideBy: 30],
+            terms: [[
+                priority: 'CRITICAL', operator: 'ABOVE', threshold: 5,
+                thresholdDuration: 300, thresholdOccurrences: 'ALL'
+            ]],
+            violationTimeLimitSeconds: 3600
+        ]))
+        Map updated = client.operatorAlertConditionUpdate('primary', '7001', conditionFile, 'CPU High', 5)
+        assertTrue(updated.applied)
+        assertTrue(state.mutationQuery.contains('AlertsNrqlConditionUpdateStaticInput'))
+        assertEquals(30, state.nrqlConditions[0].signal.slideBy)
+    }
+
+    void testAlertConditionReadUsesNerdGraph() {
+        writeProperties(defaultProperties())
+        Map state = baseState()
+        state.nrqlConditions = [[
+            id: 7001, name: 'CPU High', policy_id: 900, enabled: true,
+            nrql: [query: 'SELECT average(cpuPercent) FROM SystemSample'],
+            terms: [[priority: 'CRITICAL']], signal: [aggregationWindow: 60, slideBy: 30],
+            violation_time_limit_seconds: 3600
+        ]]
+        NewRelicAdapter client = adapter([:], state)
+        Map report = client.operatorAlertCondition('primary', '7001', 5)
+        assertEquals('7001', report.items[0].id.toString())
+        assertEquals('900', report.items[0].policy_id.toString())
+        assertEquals(30, report.items[0].signal.slideBy)
+        assertTrue(state.lastGraphqlQuery.contains('nrqlCondition('))
+    }
+
     void testPostApplyMismatchLeavesAppliedFalse() {
         writeProperties(defaultProperties())
         Map state = baseState()
@@ -862,6 +909,7 @@ newrelic.url=https://api.eu.newrelic.com/v2
             state.lastGraphqlVariables = variables
             if (query.contains('mutation')) {
                 state.mutationCalls = (state.mutationCalls ?: 0) + 1
+                state.mutationQuery = query
                 if (state.forceMutation) {
                     return graphqlResponse([:], [[message: 'blocked']])
                 }
@@ -948,6 +996,18 @@ newrelic.url=https://api.eu.newrelic.com/v2
             }
             if (query.contains('actor { user')) {
                 return graphqlResponse([actor: [user: [id: 1, email: 'user@example.com', name: 'User']]])
+            }
+            if (query.contains('nrqlCondition(')) {
+                Map stored = (state.nrqlConditions ?: []).find { it.id.toString() == variables.id?.toString() }
+                if (!stored) {
+                    return graphqlResponse([:], [[message: 'Not Found']])
+                }
+                Map condition = [
+                    id: stored.id.toString(), name: stored.name, enabled: stored.enabled,
+                    policyId: stored.policy_id?.toString(), nrql: stored.nrql, terms: stored.terms,
+                    signal: stored.signal, violationTimeLimitSeconds: stored.violation_time_limit_seconds
+                ]
+                return graphqlResponse([actor: [account: [alerts: [nrqlCondition: condition]]]])
             }
             if (query.contains('entitySearch')) {
                 List entities = (state.entities ?: []).collect { Map item ->

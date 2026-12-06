@@ -725,7 +725,7 @@ class NewRelicAdapter {
         ]]]
         if (apply) {
             String operation = '''
-                mutation UpdateCondition($accountId: Int!, $id: ID!, $condition: AlertsNrqlConditionStaticInput!) {
+                mutation UpdateCondition($accountId: Int!, $id: ID!, $condition: AlertsNrqlConditionUpdateStaticInput!) {
                   alertsNrqlConditionStaticUpdate(accountId: $accountId, id: $id, condition: $condition) {
                     id
                     name
@@ -1586,9 +1586,46 @@ class NewRelicAdapter {
         items
     }
 
+    private Map fetchNrqlConditionById(NewRelicCredentials.Resolved credentials, String conditionId, int timeout) {
+        String operation = '''
+            query NrqlCondition($accountId: Int!, $id: ID!) {
+              actor {
+                account(id: $accountId) {
+                  alerts {
+                    nrqlCondition(id: $id) {
+                      id
+                      name
+                      enabled
+                      policyId
+                      violationTimeLimitSeconds
+                      nrql { query dataAccountId }
+                      signal { aggregationWindow aggregationMethod aggregationDelay fillOption fillValue slideBy evaluationDelay }
+                      terms { threshold thresholdOccurrences thresholdDuration operator priority }
+                    }
+                  }
+                }
+              }
+            }
+        '''.stripIndent().trim()
+        Map response
+        try {
+            response = graphqlQuery(credentials, operation, [accountId: credentials.accountId as int, id: conditionId], timeout)
+        } catch (IllegalStateException ignored) {
+            return null
+        }
+        Object raw = dig(response.data, ['actor', 'account', 'alerts', 'nrqlCondition'])
+        if (!(raw instanceof Map) || !raw) {
+            return null
+        }
+        normalizeAlertCondition((Map) raw, 'NRQL', ((Map) raw).policyId?.toString())
+    }
+
     private Map fetchConditionById(NewRelicCredentials.Resolved credentials, String conditionId, int timeout) {
+        Map nrqlCondition = fetchNrqlConditionById(credentials, conditionId, timeout)
+        if (nrqlCondition) {
+            return nrqlCondition
+        }
         List attempts = [
-            [path: 'alert_condition', type: 'NRQL'],
             [path: 'alert_apm_condition', type: 'APM'],
             [path: 'alert_external_condition', type: 'EXTERNAL'],
             [path: 'alert_synthetics_condition', type: 'SYNTHETICS']
@@ -1709,9 +1746,13 @@ class NewRelicAdapter {
             throw new IllegalArgumentException('Alert condition definition requires signal.aggregationWindow')
         }
         rejectUnexpectedKeys((Map) definition.signal, [
-            'aggregationWindow', 'aggregationMethod', 'aggregationDelay', 'fillOption', 'fillValue', 'evaluationDelay'
+            'aggregationWindow', 'aggregationMethod', 'aggregationDelay', 'fillOption', 'fillValue', 'evaluationDelay',
+            'slideBy'
         ], 'Alert condition signal')
         requireIntegerMinimum(definition.signal.aggregationWindow, 1, 'Alert condition signal.aggregationWindow')
+        if (definition.signal.slideBy != null) {
+            requireIntegerMinimum(definition.signal.slideBy, 1, 'Alert condition signal.slideBy')
+        }
         if (definition.signal.aggregationDelay != null) {
             requireIntegerMinimum(definition.signal.aggregationDelay, 0, 'Alert condition signal.aggregationDelay')
         }
