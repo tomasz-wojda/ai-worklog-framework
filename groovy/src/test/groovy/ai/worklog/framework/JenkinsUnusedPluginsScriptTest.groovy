@@ -11,6 +11,13 @@ class JenkinsUnusedPluginsScriptTest extends GroovyTestCase {
         assertTrue(script.contains('int filesMax = 1234'))
     }
 
+    void testJobWalkPrunesBuildDirectories() {
+        String script = JenkinsUnusedPluginsScript.render(10)
+        assertTrue(script.contains('walkFileTree'))
+        assertTrue(script.contains('SKIP_SUBTREE'))
+        assertFalse(script.contains('Files.walk('))
+    }
+
     void testTemplateIsReadOnly() {
         String script = JenkinsUnusedPluginsScript.render(10)
         ['.write', '.delete', '.execute(', 'doDelete', '.save(', 'Files.newOutputStream'].each {

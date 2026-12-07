@@ -4,8 +4,11 @@ class JenkinsUnusedPluginsScript {
     private static final String TEMPLATE = '''
 import groovy.json.JsonOutput
 import java.nio.charset.StandardCharsets
+import java.nio.file.FileVisitResult
 import java.nio.file.Files
 import java.nio.file.Path
+import java.nio.file.SimpleFileVisitor
+import java.nio.file.attribute.BasicFileAttributes
 
 int filesMax = __FILES_MAX__
 
@@ -65,21 +68,25 @@ try {
     }
     Path jobs = home.resolve('jobs')
     if (!truncated && Files.isDirectory(jobs)) {
-        def stream = Files.walk(jobs)
-        try {
-            def iterator = stream.iterator()
-            while (iterator.hasNext()) {
-                Path file = iterator.next()
-                if (file.fileName.toString() == 'config.xml' && Files.isRegularFile(file) &&
-                    !file.toString().contains('/builds/')) {
-                    if (!scanFile(file)) {
-                        break
-                    }
-                }
+        Set<String> skipped = ['builds', 'workspace', 'workspace@tmp', 'lastStable', 'lastSuccessful', 'modules'] as Set
+        Files.walkFileTree(jobs, new SimpleFileVisitor<Path>() {
+            FileVisitResult preVisitDirectory(Path directory, BasicFileAttributes attributes) {
+                directory != jobs && skipped.contains(directory.fileName.toString()) ?
+                    FileVisitResult.SKIP_SUBTREE :
+                    FileVisitResult.CONTINUE
             }
-        } finally {
-            stream.close()
-        }
+
+            FileVisitResult visitFile(Path file, BasicFileAttributes attributes) {
+                if (attributes.isRegularFile() && file.fileName.toString() == 'config.xml' && !scanFile(file)) {
+                    return FileVisitResult.TERMINATE
+                }
+                FileVisitResult.CONTINUE
+            }
+
+            FileVisitResult visitFileFailed(Path file, IOException exception) {
+                FileVisitResult.CONTINUE
+            }
+        })
     }
 
     Map<String, List<String>> steps = [:].withDefault { [] }
