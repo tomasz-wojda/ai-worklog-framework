@@ -193,6 +193,41 @@ commands:
             rules
         )
         assertEquals(['NVD'], parsed.values('--enrich'))
+        ParsedArguments unused = parser().parse(
+            'service jenkins plugins',
+            contract.node(['service', 'jenkins', 'plugins', 'list']),
+            ['primary', '--unused', '--deep'],
+            rules
+        )
+        assertTrue(unused.flag('--unused'))
+        assertTrue(unused.flag('--deep'))
+    }
+
+    void testJenkinsPluginsUnusedFlagCombinations() {
+        [
+            [['list', 'primary', '--deep'], '--deep requires --unused'],
+            [['list', 'primary', '--unused', '--require', 'git'], '--unused cannot be combined with --require']
+        ].each { List testCase ->
+            File workspace = File.createTempDir()
+            PrintStream originalErr = System.err
+            ByteArrayOutputStream err = new ByteArrayOutputStream()
+            int code
+            try {
+                System.setErr(new PrintStream(err))
+                code = JenkinsCommands.run(
+                    'plugins',
+                    new ArrayList<String>((List<String>) testCase[0]),
+                    repository,
+                    new FrameworkPaths(workspace),
+                    [:]
+                )
+            } finally {
+                System.setErr(originalErr)
+                workspace.deleteDir()
+            }
+            assertEquals(new ExitCodes(repository).userError, code)
+            assertTrue(err.toString('UTF-8').contains(testCase[1].toString()))
+        }
     }
 
     void testHiddenCredentialRevealOptionsParseButNeverRender() {

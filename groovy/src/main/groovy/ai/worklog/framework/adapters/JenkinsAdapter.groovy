@@ -7,6 +7,7 @@ import ai.worklog.framework.core.Status
 import ai.worklog.framework.jenkins.JenkinsAccessScript
 import ai.worklog.framework.jenkins.JenkinsCredentialSecretScript
 import ai.worklog.framework.jenkins.JenkinsLdapSearchScript
+import ai.worklog.framework.jenkins.JenkinsUnusedPluginsScript
 import ai.worklog.framework.jenkins.JenkinsScriptGuard
 import ai.worklog.framework.jenkins.JenkinsVersioning
 import ai.worklog.framework.setup.SetupResolver
@@ -29,6 +30,7 @@ class JenkinsAdapter {
     private static final int CREDENTIAL_SECRET_RESPONSE_MAX_CHARACTERS = 12582912
     private static final int LDAP_SEARCH_RESPONSE_MAX_CHARACTERS = 4194304
     private static final int ACCESS_RESPONSE_MAX_CHARACTERS = 4194304
+    private static final int UNUSED_RESPONSE_MAX_CHARACTERS = 4194304
     private static final List<String> ACCESS_SUMMARY_KEYS = [
         'strategy', 'strategy_class', 'realm', 'item', 'login', 'found', 'display_name', 'groups'
     ]
@@ -332,6 +334,171 @@ class JenkinsAdapter {
             ]
         }
         report
+    }
+
+    Map operatorUnusedPlugins(String controller, boolean deep, int timeout) {
+        String fetchedAt = utcNow()
+        validateControllerId(controller)
+        Map controllers = loadControllers()
+        if (!controllers[controller]) {
+            return errorReport('plugins', controller, fetchedAt, "Controller '${controller}' not found")
+        }
+        Map info = (Map) controllers[controller]
+        if (!info.url?.toString() || !info.user?.toString() || !info.token?.toString()) {
+            return blockedReport('plugins', controller, fetchedAt, 'Controller credentials unavailable')
+        }
+        deep ?
+            unusedPluginsDeep(controller, info, fetchedAt) :
+            unusedPluginsByDependencies(controller, fetchedAt, timeout)
+    }
+
+    private Map unusedPluginsByDependencies(String controller, String fetchedAt, int timeout) {
+        String tree = operatorRules.api_trees?.plugins_dependencies?.toString() ?:
+            'plugins[shortName,version,active,enabled,dependencies[shortName,optional]]'
+        List response = jenkinsGet(controller, "/pluginManager/api/json?depth=2&tree=${tree}", timeout)
+        int statusCode = response[0] as int
+        Object payload = response[1]
+        if (accessBlocked(statusCode)) {
+            return blockedReport('plugins', controller, fetchedAt, "Jenkins returned HTTP ${statusCode}")
+        }
+        if (statusCode == 0 || payload == null) {
+            return errorReport('plugins', controller, fetchedAt, 'Jenkins query failed')
+        }
+        if (!(payload instanceof Map) || !(((Map) payload).plugins instanceof List)) {
+            return errorReport('plugins', controller, fetchedAt, 'Malformed Jenkins response')
+        }
+        if (statusCode >= 400) {
+            return degradedReport('plugins', controller, fetchedAt, "Jenkins returned HTTP ${statusCode}")
+        }
+        List<Map> plugins = ((List) ((Map) payload).plugins).findAll { it instanceof Map && it.shortName }
+        Set<String> required = [] as Set
+        plugins.findAll { it.active }.each { Map plugin ->
+            ((List) (plugin.dependencies ?: [])).each { dependency ->
+                if (dependency instanceof Map && dependency.shortName) {
+                    required << dependency.shortName.toString()
+                }
+            }
+        }
+        List<Map> items = plugins.findAll { !required.contains(it.shortName.toString()) }
+            .collect { Map plugin ->
+                [
+                    short_name: plugin.shortName.toString(),
+                    version: plugin.version,
+                    active: plugin.active,
+                    enabled: plugin.enabled,
+                    dependents: []
+                ]
+            }
+            .sort { it.short_name }
+        [
+            operation: 'plugins',
+            controller: controller,
+            fetched_at: fetchedAt,
+            status: Status.READY,
+            message: "${items.size()} of ${plugins.size()} plugins have no dependents; use --deep to check config usage".toString(),
+            unused: [mode: 'dependencies', installed: plugins.size(), candidates: items.size()],
+            items: items
+        ]
+    }
+
+    private Map unusedPluginsDeep(String controller, Map info, String fetchedAt) {
+        Map settings = settings()
+        Map scriptRules = (Map) (operatorRules.script_console ?: [:])
+        int filesMax = (scriptRules.unused_scan_files_max ?: 20000) as int
+        int responseMax = (scriptRules.unused_response_max_characters ?: UNUSED_RESPONSE_MAX_CHARACTERS) as int
+        Map response = scriptConsole.execute(
+            info.url.toString(),
+            info.user.toString(),
+            info.token.toString(),
+            JenkinsUnusedPluginsScript.render(filesMax),
+            settings.script_timeout_seconds as int,
+            responseMax
+        )
+        int statusCode = (response.code ?: 0) as int
+        if (accessBlocked(statusCode)) {
+            return blockedReport('plugins', controller, fetchedAt, "Jenkins returned HTTP ${statusCode}")
+        }
+        if (statusCode != 200) {
+            return errorReport(
+                'plugins',
+                controller,
+                fetchedAt,
+                statusCode ? "Jenkins returned HTTP ${statusCode}" : 'Jenkins plugin usage scan failed'
+            )
+        }
+        Object parsed
+        try {
+            parsed = new JsonSlurper().parseText(response.body?.toString() ?: '')
+        } catch (Exception ignored) {
+            parsed = null
+        }
+        if (!(parsed instanceof Map)) {
+            return errorReport('plugins', controller, fetchedAt, 'Malformed Jenkins plugin usage response')
+        }
+        Map payload = (Map) parsed
+        if (payload.status == 'error') {
+            return errorReport(
+                'plugins',
+                controller,
+                fetchedAt,
+                "Plugin usage scan failed: ${payload.exception_class ?: 'unknown'}".toString()
+            )
+        }
+        List rows = payload.plugins instanceof List ? (List) payload.plugins : null
+        if (payload.status != 'ok' || rows == null || !rows.every { validUsageRow(it) } ||
+            !(payload.files_scanned instanceof Number)) {
+            return errorReport('plugins', controller, fetchedAt, 'Malformed Jenkins plugin usage response')
+        }
+        List<Map> items = rows.findAll { Map row ->
+            !row.dependents && (row.config_references as int) == 0
+        }.collect { Map row ->
+            [
+                short_name: row.short_name,
+                version: row.version,
+                active: row.active,
+                enabled: row.enabled,
+                dependents: [],
+                config_references: 0,
+                pipeline_steps: row.pipeline_steps,
+                steps_unverifiable: !((List) row.pipeline_steps).isEmpty()
+            ]
+        }.sort { it.short_name }
+        int unverifiable = items.count { it.steps_unverifiable } as int
+        boolean truncated = payload.truncated == true
+        String message = "${items.size()} unused plugin candidates " +
+            "(${unverifiable} provide Pipeline steps that Jenkinsfiles in SCM may use)"
+        if (truncated) {
+            message += "; config scan truncated at ${filesMax} files"
+        }
+        [
+            operation: 'plugins',
+            controller: controller,
+            fetched_at: fetchedAt,
+            status: truncated ? Status.DEGRADED : Status.READY,
+            message: message.toString(),
+            unused: [
+                mode: 'deep',
+                installed: rows.size(),
+                candidates: items.size(),
+                steps_unverifiable: unverifiable,
+                files_scanned: payload.files_scanned as int
+            ],
+            items: items
+        ]
+    }
+
+    private static boolean validUsageRow(Object row) {
+        if (!(row instanceof Map)) {
+            return false
+        }
+        Map map = (Map) row
+        map.short_name instanceof String &&
+            (map.version == null || map.version instanceof String) &&
+            map.active instanceof Boolean &&
+            map.enabled instanceof Boolean &&
+            map.dependents instanceof List &&
+            map.config_references instanceof Number &&
+            map.pipeline_steps instanceof List
     }
 
     Map operatorPluginVulnerabilities(

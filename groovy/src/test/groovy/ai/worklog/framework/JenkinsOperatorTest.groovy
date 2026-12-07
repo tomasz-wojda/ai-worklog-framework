@@ -232,6 +232,134 @@ class JenkinsOperatorTest extends GroovyTestCase {
         )
     }
 
+    void testOperatorUnusedPluginsByDependencies() {
+        writeProperties(defaultProperties())
+        JenkinsAdapter adapter = adapterWithMocks([:])
+        List<String> urls = []
+        adapter.http.requestHandler = { method, url, headers, timeout ->
+            urls << url
+            [code: 200, body: JsonOutputWrapper.json([plugins: [
+                [shortName: 'a', version: '1', active: true, enabled: true, dependencies: []],
+                [shortName: 'b', version: '2', active: true, enabled: true,
+                 dependencies: [[shortName: 'c', optional: false], [shortName: 'd', optional: true]]],
+                [shortName: 'c', version: '3', active: true, enabled: true, dependencies: []],
+                [shortName: 'd', version: '4', active: true, enabled: true, dependencies: []],
+                [shortName: 'e', version: '5', active: false, enabled: false,
+                 dependencies: [[shortName: 'f', optional: false]]],
+                [shortName: 'f', version: '6', active: true, enabled: true, dependencies: []]
+            ]]), error: '']
+        }
+        Map report = adapter.operatorUnusedPlugins('primary', false, 5)
+        assertEquals(Status.READY, report.status)
+        assertEquals(['a', 'b', 'e', 'f'], report.items*.short_name)
+        assertEquals([mode: 'dependencies', installed: 6, candidates: 4], report.unused)
+        assertEquals('4 of 6 plugins have no dependents; use --deep to check config usage', report.message)
+        assertTrue(urls[0].contains('depth=2'))
+        assertTrue(urls[0].contains('dependencies[shortName,optional]'))
+        String human = JenkinsOperatorReport.fromPayload(report).renderHuman(new Redaction(repository))
+        assertTrue(human.contains('  Unused: mode=dependencies, candidates=4 of 6'))
+        assertSchemaUnused(report)
+    }
+
+    void testOperatorUnusedPluginsByDependenciesFailures() {
+        writeProperties(defaultProperties())
+        JenkinsAdapter forbidden = adapterWithMocks([:])
+        forbidden.http.requestHandler = { method, url, headers, timeout -> [code: 403, body: '', error: ''] }
+        assertEquals(Status.BLOCKED, forbidden.operatorUnusedPlugins('primary', false, 5).status)
+        JenkinsAdapter malformed = adapterWithMocks([:])
+        malformed.http.requestHandler = { method, url, headers, timeout -> [code: 200, body: '{"plugins":{}}', error: ''] }
+        Map report = malformed.operatorUnusedPlugins('primary', false, 5)
+        assertEquals(Status.ERROR, report.status)
+        assertEquals('Malformed Jenkins response', report.message)
+    }
+
+    void testOperatorUnusedPluginsDeepFlagsPipelineSteps() {
+        writeProperties(defaultProperties())
+        List<Map> calls = []
+        JenkinsAdapter adapter = adapterWithMocks([:], null, ldapClient(calls) {
+            [code: 200, body: JsonOutputWrapper.json([
+                status: 'ok', files_scanned: 42, truncated: false,
+                plugins: [
+                    usageRow('git', [], 3, []),
+                    usageRow('greenballs', [], 0, []),
+                    usageRow('scm-api', ['git'], 0, []),
+                    usageRow('ssh-agent', [], 0, ['sshagent'])
+                ]
+            ]), error: '']
+        })
+        Map report = adapter.operatorUnusedPlugins('primary', true, 5)
+        assertEquals(Status.READY, report.status)
+        assertEquals(['greenballs', 'ssh-agent'], report.items*.short_name)
+        assertEquals([false, true], report.items*.steps_unverifiable)
+        assertEquals(['sshagent'], report.items[1].pipeline_steps)
+        assertEquals(
+            [mode: 'deep', installed: 4, candidates: 2, steps_unverifiable: 1, files_scanned: 42],
+            report.unused
+        )
+        assertEquals('2 unused plugin candidates (1 provide Pipeline steps that Jenkinsfiles in SCM may use)', report.message)
+        assertTrue(calls[0].form.script.toString().contains('int filesMax = 20000'))
+        assertEquals(4194304, calls[0].max)
+        Map rendered = (Map) new JsonSlurper().parseText(
+            JenkinsOperatorReport.fromPayload(report).renderJson(new Redaction(repository))
+        )
+        assertEquals([false, true], rendered.items*.steps_unverifiable)
+        String human = JenkinsOperatorReport.fromPayload(report).renderHuman(new Redaction(repository))
+        assertTrue(human.contains('  Unused: mode=deep, candidates=2 of 4, steps_unverifiable=1, files_scanned=42'))
+        assertSchemaUnused(report)
+    }
+
+    void testOperatorUnusedPluginsDeepTruncatedAndFailures() {
+        writeProperties(defaultProperties())
+        JenkinsAdapter truncated = adapterWithMocks([:], null, ldapClient([]) {
+            [code: 200, body: JsonOutputWrapper.json([
+                status: 'ok', files_scanned: 20000, truncated: true, plugins: [usageRow('a', [], 0, [])]
+            ]), error: '']
+        })
+        Map partial = truncated.operatorUnusedPlugins('primary', true, 5)
+        assertEquals(Status.DEGRADED, partial.status)
+        assertTrue(partial.message.endsWith('; config scan truncated at 20000 files'))
+        Map cases = [
+            (JsonOutputWrapper.json([status: 'error', code: 'scan_failed', exception_class: 'java.io.IOException'])):
+                'Plugin usage scan failed: java.io.IOException',
+            'not json': 'Malformed Jenkins plugin usage response',
+            (JsonOutputWrapper.json([status: 'ok', files_scanned: 1, truncated: false, plugins: [[short_name: 'a']]])):
+                'Malformed Jenkins plugin usage response'
+        ]
+        cases.each { String body, String message ->
+            JenkinsAdapter adapter = adapterWithMocks([:], null, ldapClient([]) { [code: 200, body: body, error: ''] })
+            Map report = adapter.operatorUnusedPlugins('primary', true, 5)
+            assertEquals(Status.ERROR, report.status)
+            assertEquals(message, report.message)
+        }
+        JenkinsAdapter failed = adapterWithMocks([:], null, ldapClient([]) { [code: 500, body: '', error: ''] })
+        assertEquals('Jenkins returned HTTP 500', failed.operatorUnusedPlugins('primary', true, 5).message)
+        JenkinsAdapter forbidden = adapterWithMocks([:], null, ldapClient([]) { [code: 403, body: '', error: ''] })
+        assertEquals(Status.BLOCKED, forbidden.operatorUnusedPlugins('primary', true, 5).status)
+        Map unknown = adapterWithMocks([:], null, ldapClient([]) { [code: 200, body: '{}', error: ''] })
+            .operatorUnusedPlugins('missing', true, 5)
+        assertTrue(unknown.message.contains("Controller 'missing' not found"))
+    }
+
+    private static Map usageRow(String name, List<String> dependents, int references, List<String> steps) {
+        [short_name: name, version: '1.0', active: true, enabled: true,
+         dependents: dependents, config_references: references, pipeline_steps: steps]
+    }
+
+    private void assertSchemaUnused(Map report) {
+        Map schema = (Map) JsonFiles.read(new File(repository, 'schemas/jenkins-operator-report.schema.json'), [:])
+        Map properties = (Map) schema['properties']
+        Map unusedSchema = (Map) properties['unused']
+        Map unusedProperties = (Map) unusedSchema['properties']
+        Map rendered = (Map) new JsonSlurper().parseText(
+            JenkinsOperatorReport.fromPayload(report).renderJson(new Redaction(repository))
+        )
+        assertEquals([], (rendered.keySet() - properties.keySet()).toList())
+        assertTrue(rendered.unused.keySet().containsAll((List) unusedSchema['required']))
+        assertEquals([], (rendered.unused.keySet() - unusedProperties.keySet()).toList())
+        assertTrue(rendered.unused.mode in (List) unusedProperties['mode']['enum'])
+        rendered.unused.findAll { it.key != 'mode' }.each { assertTrue(it.value instanceof Integer && it.value >= 0) }
+    }
+
     void testJenkinsVersionVectors() {
         Map vectors = (Map) JsonFiles.read(
             new File(repository, 'shared/jenkins-version-vectors.json'),

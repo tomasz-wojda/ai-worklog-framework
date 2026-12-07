@@ -100,6 +100,18 @@
       },
       "additionalProperties": false
     },
+    "unused": {
+      "type": "object",
+      "properties": {
+        "mode": {"type": "string", "enum": ["dependencies", "deep"]},
+        "installed": {"type": "integer", "minimum": 0},
+        "candidates": {"type": "integer", "minimum": 0},
+        "steps_unverifiable": {"type": "integer", "minimum": 0},
+        "files_scanned": {"type": "integer", "minimum": 0}
+      },
+      "required": ["mode", "installed", "candidates"],
+      "additionalProperties": false
+    },
     "required": {
       "type": "object",
       "properties": {

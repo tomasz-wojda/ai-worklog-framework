@@ -160,6 +160,23 @@ class JenkinsCommands {
                     settings.timeout_seconds as int
                 )
             case 'plugins':
+                if (parsed.flag('--deep') && !parsed.flag('--unused')) {
+                    throw new UsageError('--deep requires --unused', 'service jenkins plugins', 'list')
+                }
+                if (parsed.flag('--unused')) {
+                    if (parsed.values('--require')) {
+                        throw new UsageError(
+                            '--unused cannot be combined with --require',
+                            'service jenkins plugins',
+                            'list'
+                        )
+                    }
+                    return adapter.operatorUnusedPlugins(
+                        parsed.positional('controller'),
+                        parsed.flag('--deep'),
+                        settings.timeout_seconds as int
+                    )
+                }
                 List<String> required = parsed.values('--require')
                 required.addAll((List) (settings.required_plugins ?: []))
                 return adapter.operatorPlugins(

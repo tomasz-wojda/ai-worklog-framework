@@ -9,7 +9,7 @@ class JenkinsOperatorReport extends OperatorReport {
         'building', 'recent_failure', 'available', 'idle', 'offline', 'temporarily_offline',
         'stuck', 'blocked', 'truncated', 'authenticated', 'applied', 'dry_run', 'force',
         'replaced', 'run_scripts', 'admin_actions', 'has_update', 'quiet_down', 'jenkins_user',
-        'verified', 'already_granted'
+        'verified', 'already_granted', 'steps_unverifiable'
     ]
 
     String controller
@@ -26,6 +26,7 @@ class JenkinsOperatorReport extends OperatorReport {
     Map enrichment
     Map summary
     Map access
+    Map unused
 
     static JenkinsOperatorReport fromPayload(Map payload) {
         new JenkinsOperatorReport(
@@ -42,7 +43,8 @@ class JenkinsOperatorReport extends OperatorReport {
             filter: mapOrNull(payload.filter),
             enrichment: mapOrNull(payload.enrichment),
             summary: mapOrNull(payload.summary),
-            access: mapOrNull(payload.access)
+            access: mapOrNull(payload.access),
+            unused: mapOrNull(payload.unused)
         ).readCommon(payload)
     }
 
@@ -67,6 +69,7 @@ class JenkinsOperatorReport extends OperatorReport {
         if (enrichment) payload.enrichment = enrichment
         if (summary) payload.summary = summary
         if (access) payload.access = access
+        if (unused) payload.unused = unused
         payload
     }
 
@@ -92,6 +95,7 @@ class JenkinsOperatorReport extends OperatorReport {
                 line(output, "  Verified required: ${verified.toList().sort().join(', ')}")
             }
         }
+        if (unused) renderUnused(output)
         if (operation == 'plugin-vulnerabilities') {
             renderVulnerabilities(output)
         } else if (operation == 'run-script') {
@@ -115,6 +119,14 @@ class JenkinsOperatorReport extends OperatorReport {
             String candidate = item.candidate_version ? " -> ${item.candidate_version}" : ''
             line(output, "  - ${item.short_name} ${item.installed_version}: ${item.remediation_status}${candidate}")
         }
+    }
+
+    private void renderUnused(StringBuilder output) {
+        String text = "  Unused: mode=${unused.mode}, candidates=${unused.candidates} of ${unused.installed}"
+        if (unused.mode == 'deep') {
+            text += ", steps_unverifiable=${unused.steps_unverifiable}, files_scanned=${unused.files_scanned}"
+        }
+        line(output, text)
     }
 
     private void renderAccess(StringBuilder output) {

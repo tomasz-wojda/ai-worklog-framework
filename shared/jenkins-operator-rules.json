@@ -25,6 +25,8 @@
     "script_max_bytes": 1048576,
     "output_max_bytes": 1048576,
     "ldap_timeout_seconds": 30,
+    "unused_scan_files_max": 20000,
+    "unused_response_max_characters": 4194304,
     "default_star_imports": ["jenkins", "jenkins.model", "hudson", "hudson.model"]
   },
   "admin_actions": {
@@ -67,6 +69,7 @@
     "job": "name,url,color,buildable,inQueue,lastBuild[number,result,timestamp,duration,building],builds[number,result,timestamp,duration,building]",
     "job_parameters": "name,url,color,buildable,inQueue,actions[parameterDefinitions[name]],lastBuild[number,result,timestamp,duration,building,actions[parameters[name,value]]],builds[number,result,timestamp,duration,building]",
     "plugins": "plugins[shortName,version,active,enabled]",
+    "plugins_dependencies": "plugins[shortName,version,active,enabled,dependencies[shortName,optional]]",
     "credentials": "credentials[id,typeName,displayName,description]",
     "nodes": "computer[displayName,description,numExecutors,idle,offline,temporarilyOffline,busyExecutors,assignedLabels[name]]",
     "queue": "items[id,why,stuck,inQueueSince,blocked,buildable,task[name,url,color]]",

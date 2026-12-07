@@ -5,6 +5,8 @@ ai-worklog service jenkins controllers
 ai-worklog service jenkins health primary
 ai-worklog service jenkins job primary folder/job --builds 5 --parameters
 ai-worklog service jenkins plugins primary --require workflow-job
+ai-worklog service jenkins plugins list primary --unused
+ai-worklog service jenkins plugins list primary --unused --deep
 ai-worklog service jenkins credentials primary --domain _
 ai-worklog service jenkins seed primary seed-job
 ai-worklog service jenkins syntax-check Jenkinsfile
@@ -126,6 +128,19 @@ controller. `plugins install` classifies each requested plugin as `install`,
 `upgrade`, or `current`; with `--apply` it queues the changed plugins through
 `/pluginManager/install` and returns without waiting for the downloads. New
 plugin versions take effect after a restart, so run `safe-restart` next.
+
+`plugins list --unused` reads `/pluginManager/api/json` with each plugin's
+dependencies and lists plugins that no active plugin depends on; optional
+dependencies count, and inactive or disabled plugins can be candidates.
+`--deep` adds a read-only Script Console scan, which needs Overall/Administer
+and, like `ldap-search`, is not gated by `run_scripts`. It drops candidates
+whose name appears as `plugin="<name>@` in the top-level `JENKINS_HOME` XML
+files, `nodes/*/config.xml`, or any job `config.xml`, scanning at most
+`script_console.unused_scan_files_max` files (a truncated scan is degraded).
+Pipeline steps used only in Jenkinsfiles from SCM leave no trace on the
+controller, so candidates that provide Pipeline steps carry
+`steps_unverifiable: true` and their `pipeline_steps`. `--unused` cannot be
+combined with `--require`, and `--deep` requires `--unused`.
 
 `safe-restart` counts running builds on every executor, including the one-off
 executors that Pipeline jobs use. Without `--apply` it reports the running

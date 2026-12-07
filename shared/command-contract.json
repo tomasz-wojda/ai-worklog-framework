@@ -1347,7 +1347,7 @@
               "subcommands": [
                 {
                   "name": "list",
-                  "description": "List plugins and verify required plugin names",
+                  "description": "List plugins, verify required plugin names, or find unused plugins",
                   "kind": "action",
                   "positionals": [
                     {"use": "jenkins_controller"}
@@ -1362,6 +1362,16 @@
                       "value": {
                         "help_values": "PLUGIN"
                       }
+                    },
+                    {
+                      "name": "--unused",
+                      "description": "List plugins that no active plugin depends on",
+                      "takes_value": false
+                    },
+                    {
+                      "name": "--deep",
+                      "description": "With --unused, also scan controller config XML through the Script Console",
+                      "takes_value": false
                     }
                   ]
                 },
