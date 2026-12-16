@@ -10,6 +10,8 @@ ai-worklog service jira verify 2026-09-09
 ai-worklog service jira whoami
 ai-worklog service jira log-time PROJ-1234 2026-09-09 3600 "Work summary"
 ai-worklog service jira log-time PROJ-1234 2026-09-09 3600 "Work summary" --apply
+ai-worklog service jira tempo-edit 123456 "Corrected work summary"
+ai-worklog service jira tempo-edit 123456 --file summary.txt --apply
 ai-worklog service jira comment PROJ-1234 "Deployed to STAGE"
 ai-worklog service jira comment PROJ-1234 --file comment.txt
 ai-worklog service jira comment PROJ-1234 --file comment.txt --apply
@@ -26,6 +28,14 @@ JSON output. Board-specific status IDs belong in
 Tempo logging is a dry-run unless `--apply` is supplied. Verification compares
 Tempo entries with primary files directly under `worklog/`; archived files and
 `_jira.log` or `_raw.log` companions are excluded.
+
+`tempo` reports each entry's `worklog_id`. `tempo-edit` replaces only the
+comment of a worklog whose author matches `/rest/api/2/myself`, and refuses
+worklogs by other authors, a comment equal to the current one, and comments
+outside `limits.comment_max_characters`. The dry-run shows the old and new
+comment. With `--apply` it sends one PUT that keeps issue, start date, time
+spent, author, and worklog attributes, then reads the worklog back and fails
+unless only the comment changed.
 
 ```bash
 ai-worklog service jira search "assignee = currentUser() ORDER BY updated DESC" --limit 20

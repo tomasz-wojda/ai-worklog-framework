@@ -151,6 +151,12 @@ class JiraCommands {
                     parsed.variadic('comment').join(' '),
                     parsed.flag('--apply')
                 )
+            case 'tempo-edit':
+                return tempo.editComment(
+                    parsed.positional('worklog_id'),
+                    commentBody(parsed, 'tempo-edit'),
+                    parsed.flag('--apply')
+                )
             case 'comment':
                 return writer.comment(
                     parsed.positional('ticket_key'),

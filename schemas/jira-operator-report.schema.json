@@ -7,7 +7,7 @@
     "operation": {
       "type": "string",
       "enum": [
-        "ticket", "summary", "rejected", "reporter", "tempo", "verify", "whoami", "log-time", "comment", "comment-edit",
+        "ticket", "summary", "rejected", "reporter", "tempo", "verify", "whoami", "log-time", "tempo-edit", "comment", "comment-edit",
         "transitions", "transition", "close",
         "assets-schemas", "assets-types", "assets-attributes", "assets-object", "assets-search",
         "get-ci", "get-cis", "boards", "board", "backlog"

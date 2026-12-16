@@ -9,7 +9,7 @@ class JiraOperatorReport extends OperatorReport {
     private static final JsonGenerator HUMAN_JSON = new JsonGenerator.Options()
         .disableUnicodeEscaping()
         .build()
-    private static final List<String> WRITE_OPERATIONS = ['log-time', 'comment', 'comment-edit', 'transition', 'close']
+    private static final List<String> WRITE_OPERATIONS = ['log-time', 'tempo-edit', 'comment', 'comment-edit', 'transition', 'close']
 
     String ticketKey
     Map issueStatus

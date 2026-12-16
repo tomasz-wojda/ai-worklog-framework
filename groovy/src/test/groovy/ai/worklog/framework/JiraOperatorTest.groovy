@@ -316,6 +316,97 @@ class JiraOperatorTest extends GroovyTestCase {
         assertTrue(report.applied)
     }
 
+    void testTempoDailyExposesWorklogId() {
+        TempoOperatorAdapter tempo = tempoAdapter(
+            { method, url, headers, timeout ->
+                if (url.endsWith('/myself')) {
+                    return response([name: 'user'])
+                }
+                response([[id: 501, issue: [key: 'PROJ-1'], timeSpentSeconds: 60, dateStarted: '2026-09-09']])
+            },
+            null
+        )
+        assertEquals('501', tempo.daily('2026-09-09').items[0].worklog_id)
+    }
+
+    void testTempoEditDryRunDoesNotWrite() {
+        int writes = 0
+        Map worklog = tempoWorklog('user', 'Old')
+        TempoOperatorAdapter tempo = tempoAdapter(
+            tempoEditRouter([name: 'user'], [worklog]),
+            { url, headers, payload, timeout -> writes++; [code: 200, body: '{}', error: ''] }
+        )
+        Map report = tempo.editComment('501', 'New', false)
+        assertEquals(0, writes)
+        assertEquals(Status.READY, report.status)
+        assertTrue(report.dry_run)
+        assertFalse(report.applied)
+        assertEquals('Old', report.items[0].old_comment)
+        assertEquals('New', report.items[0].comment)
+    }
+
+    void testTempoEditApplyPutsOncePreservingFields() {
+        int writes = 0
+        Map sent
+        String target
+        List<Map> state = [tempoWorklog('user', 'Old')]
+        TempoOperatorAdapter tempo = tempoAdapter(
+            tempoEditRouter([name: 'user'], state),
+            { url, headers, payload, timeout ->
+                writes++
+                sent = payload
+                target = url
+                state[0] = state[0] + [comment: payload.comment]
+                [code: 200, body: '{}', error: '']
+            }
+        )
+        Map report = tempo.editComment('501', 'New', true)
+        assertEquals(1, writes)
+        assertTrue(target.endsWith('/rest/tempo-timesheets/3/worklogs/501'))
+        assertEquals('New', sent.comment)
+        assertEquals('PROJ-1', sent.issue.key)
+        assertEquals(3600, sent.timeSpentSeconds)
+        assertEquals('2026-09-09T10:00:00.000', sent.dateStarted)
+        assertEquals('user', sent.author.name)
+        assertEquals('DEVOPS', sent.worklogAttributes[0].value)
+        assertEquals(Status.READY, report.status)
+        assertTrue(report.applied)
+    }
+
+    void testTempoEditRefusesOtherAuthor() {
+        int writes = 0
+        TempoOperatorAdapter tempo = tempoAdapter(
+            tempoEditRouter([name: 'user'], [tempoWorklog('other', 'Old')]),
+            { url, headers, payload, timeout -> writes++; [code: 200, body: '{}', error: ''] }
+        )
+        Map report = tempo.editComment('501', 'New', true)
+        assertEquals(0, writes)
+        assertEquals('user', report.error_kind)
+        assertFalse(report.applied)
+    }
+
+    void testTempoEditRefusesIdenticalComment() {
+        int writes = 0
+        TempoOperatorAdapter tempo = tempoAdapter(
+            tempoEditRouter([name: 'user'], [tempoWorklog('user', 'Same')]),
+            { url, headers, payload, timeout -> writes++; [code: 200, body: '{}', error: ''] }
+        )
+        Map report = tempo.editComment('501', 'Same', true)
+        assertEquals(0, writes)
+        assertEquals('user', report.error_kind)
+    }
+
+    void testTempoEditReportsReadBackMismatch() {
+        TempoOperatorAdapter tempo = tempoAdapter(
+            tempoEditRouter([name: 'user'], [tempoWorklog('user', 'Old')]),
+            { url, headers, payload, timeout -> [code: 200, body: '{}', error: ''] }
+        )
+        Map report = tempo.editComment('501', 'New', true)
+        assertEquals(Status.ERROR, report.status)
+        assertFalse(report.applied)
+        assertTrue(report.message.contains('comment'))
+    }
+
     void testErrorKindDrivesExitCodes() {
         ExitCodes exitCodes = new ExitCodes(repository)
         Map notFound = adapter { method, url, headers, timeout -> [code: 404, body: '', error: ''] }.ticket('PROJ-404')
@@ -879,6 +970,27 @@ class JiraOperatorTest extends GroovyTestCase {
         JiraOperatorAdapter jira = adapter(read ?: { method, url, headers, timeout -> response([:]) })
         JsonWriteHttp writeHttp = new JsonWriteHttp(requestHandler: write)
         new TempoOperatorAdapter(jira, writeHttp, rules)
+    }
+
+    private static Map tempoWorklog(String author, String comment) {
+        [
+            id: 501,
+            author: [name: author, displayName: author],
+            issue: [key: 'PROJ-1'],
+            timeSpentSeconds: 3600,
+            dateStarted: '2026-09-09T10:00:00.000',
+            comment: comment,
+            worklogAttributes: [[key: '_Kategoria_', value: 'DEVOPS']]
+        ]
+    }
+
+    private static Closure<Map> tempoEditRouter(Map me, List<Map> state) {
+        return { method, url, headers, timeout ->
+            if (url.endsWith('/myself')) {
+                return response(me)
+            }
+            response(state[0])
+        }
     }
 
     private static Map response(Object payload) {

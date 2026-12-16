@@ -2083,6 +2083,47 @@
               ]
             },
             {
+              "name": "tempo-edit",
+              "description": "Replace the comment of an own Tempo worklog; dry-run unless --apply is supplied",
+              "kind": "action",
+              "positionals": [
+                {
+                  "name": "worklog_id",
+                  "description": "Tempo worklog ID",
+                  "required": true,
+                  "value": {
+                    "pattern": "^[1-9][0-9]*$",
+                    "help_values": "WORKLOG-ID"
+                  }
+                },
+                {
+                  "name": "text",
+                  "description": "New Tempo worklog comment",
+                  "required": false,
+                  "variadic": true,
+                  "value": {
+                    "help_values": "TEXT"
+                  }
+                }
+              ],
+              "options": [
+                {"use": "json"},
+                {
+                  "name": "--file",
+                  "description": "Read the comment from a UTF-8 file",
+                  "takes_value": true,
+                  "value": {
+                    "help_values": "PATH"
+                  }
+                },
+                {
+                  "name": "--apply",
+                  "description": "Update the Tempo worklog",
+                  "takes_value": false
+                }
+              ]
+            },
+            {
               "name": "comment",
               "description": "Add a Jira issue comment; dry-run unless --apply is supplied",
               "kind": "action",
